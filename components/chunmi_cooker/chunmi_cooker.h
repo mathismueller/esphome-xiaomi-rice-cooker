@@ -144,157 +144,40 @@ class ChunmiCooker : public PollingComponent, public uart::UARTDevice {
 };
 
 // Select Component
-class MenuSelect : public select::Select, public Component {
- public:
-  void set_parent(ChunmiCooker *parent) { this->parent_ = parent; }
+class MenuSelect : public select::Select, public Parented<ChunmiCooker> {
  protected:
   void control(const std::string &value) override {
     if (this->parent_ != nullptr) {
       this->parent_->select_menu_by_name(value);
     }
   }
-  ChunmiCooker *parent_{nullptr};
 };
 
-// Button Components
-class CancelButton : public button::Button, public Component {
- public:
-  void set_parent(ChunmiCooker *parent) { this->parent_ = parent; }
- protected:
-  void press_action() override {
-    if (this->parent_ != nullptr) this->parent_->cancel();
-  }
-  ChunmiCooker *parent_{nullptr};
+// Button Component
+enum class CookerButtonAction : uint8_t {
+  CANCEL,
+  ACKNOWLEDGE,
+  MUTE,
+  REFRESH,
+  START_SELECTED_MENU,
+  START_FAVORITE,
+  START_STANDARD_RICE,
+  START_QUICK_RICE,
+  START_PORRIDGE,
+  START_KEEP_WARM,
+  START_COOKING,
+  START_CAKE,
+  START_SUSHI_RICE,
+  START_EXPRESS_RICE,
 };
 
-class AcknowledgeButton : public button::Button, public Component {
+class CookerButton : public button::Button, public Parented<ChunmiCooker> {
  public:
-  void set_parent(ChunmiCooker *parent) { this->parent_ = parent; }
- protected:
-  void press_action() override {
-    if (this->parent_ != nullptr) this->parent_->acknowledge();
-  }
-  ChunmiCooker *parent_{nullptr};
-};
+  explicit CookerButton(CookerButtonAction action) : action_(action) {}
 
-class MuteButton : public button::Button, public Component {
- public:
-  void set_parent(ChunmiCooker *parent) { this->parent_ = parent; }
  protected:
-  void press_action() override {
-    if (this->parent_ != nullptr) this->parent_->mute();
-  }
-  ChunmiCooker *parent_{nullptr};
-};
-
-class RefreshButton : public button::Button, public Component {
- public:
-  void set_parent(ChunmiCooker *parent) { this->parent_ = parent; }
- protected:
-  void press_action() override {
-    if (this->parent_ != nullptr) this->parent_->refresh();
-  }
-  ChunmiCooker *parent_{nullptr};
-};
-
-class StartStandardRiceButton : public button::Button, public Component {
- public:
-  void set_parent(ChunmiCooker *parent) { this->parent_ = parent; }
- protected:
-  void press_action() override {
-    if (this->parent_ != nullptr) this->parent_->start_profile(profiles::JINGZHU);
-  }
-  ChunmiCooker *parent_{nullptr};
-};
-
-class StartQuickRiceButton : public button::Button, public Component {
- public:
-  void set_parent(ChunmiCooker *parent) { this->parent_ = parent; }
- protected:
-  void press_action() override {
-    if (this->parent_ != nullptr) this->parent_->start_profile(profiles::KUAIZHU);
-  }
-  ChunmiCooker *parent_{nullptr};
-};
-
-class StartPorridgeButton : public button::Button, public Component {
- public:
-  void set_parent(ChunmiCooker *parent) { this->parent_ = parent; }
- protected:
-  void press_action() override {
-    if (this->parent_ != nullptr) this->parent_->start_profile(profiles::ZHUZHOU);
-  }
-  ChunmiCooker *parent_{nullptr};
-};
-
-class StartKeepWarmButton : public button::Button, public Component {
- public:
-  void set_parent(ChunmiCooker *parent) { this->parent_ = parent; }
- protected:
-  void press_action() override {
-    if (this->parent_ != nullptr) this->parent_->start_profile(profiles::BAOWEN);
-  }
-  ChunmiCooker *parent_{nullptr};
-};
-
-class StartCookingButton : public button::Button, public Component {
- public:
-  void set_parent(ChunmiCooker *parent) { this->parent_ = parent; }
- protected:
-  void press_action() override {
-    if (this->parent_ != nullptr) this->parent_->start_profile(profiles::COOKING);
-  }
-  ChunmiCooker *parent_{nullptr};
-};
-
-class StartCakeButton : public button::Button, public Component {
- public:
-  void set_parent(ChunmiCooker *parent) { this->parent_ = parent; }
- protected:
-  void press_action() override {
-    if (this->parent_ != nullptr) this->parent_->start_profile(profiles::CAKE);
-  }
-  ChunmiCooker *parent_{nullptr};
-};
-
-class StartSushiRiceButton : public button::Button, public Component {
- public:
-  void set_parent(ChunmiCooker *parent) { this->parent_ = parent; }
- protected:
-  void press_action() override {
-    if (this->parent_ != nullptr) this->parent_->start_profile(profiles::SUSHI_RICE);
-  }
-  ChunmiCooker *parent_{nullptr};
-};
-
-class StartExpressRiceButton : public button::Button, public Component {
- public:
-  void set_parent(ChunmiCooker *parent) { this->parent_ = parent; }
- protected:
-  void press_action() override {
-    if (this->parent_ != nullptr) this->parent_->start_profile(profiles::EXPRESS_RICE);
-  }
-  ChunmiCooker *parent_{nullptr};
-};
-
-class StartSelectedMenuButton : public button::Button, public Component {
- public:
-  void set_parent(ChunmiCooker *parent) { this->parent_ = parent; }
- protected:
-  void press_action() override {
-    if (this->parent_ != nullptr) this->parent_->start_selected_menu();
-  }
-  ChunmiCooker *parent_{nullptr};
-};
-
-class StartFavoriteButton : public button::Button, public Component {
- public:
-  void set_parent(ChunmiCooker *parent) { this->parent_ = parent; }
- protected:
-  void press_action() override {
-    if (this->parent_ != nullptr) this->parent_->start_favorite();
-  }
-  ChunmiCooker *parent_{nullptr};
+  void press_action() override;
+  CookerButtonAction action_;
 };
 
 // Automations & Actions

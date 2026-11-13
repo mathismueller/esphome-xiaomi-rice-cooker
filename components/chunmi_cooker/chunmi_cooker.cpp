@@ -4,12 +4,77 @@
 #include "esphome/core/defines.h"
 #include "esphome/core/application.h"
 
-#include <ArduinoJson.h>
+#include "esphome/components/json/json_util.h"
 
 namespace esphome {
 namespace chunmi_cooker {
 
 static const char *const TAG = "chunmi_cooker";
+
+namespace {
+
+struct MenuEntry {
+  const char *id;
+  const char *name;
+  const char *alt_name;
+  const char *profile;
+};
+
+constexpr MenuEntry MENU_ENTRIES[] = {
+    {"0001", "Standard Rice", nullptr, profiles::JINGZHU},
+    {"0002", "Quick Rice", nullptr, profiles::KUAIZHU},
+    {"0003", "Porridge", nullptr, profiles::ZHUZHOU},
+    {"0004", "Keep Warm", nullptr, profiles::BAOWEN},
+    {"0100", "Cake", nullptr, profiles::CAKE},
+    {"0101", "Yoghurt", nullptr, nullptr},
+    {"0102", "Reheat Rice", nullptr, nullptr},
+    {"0103", "Cooking / Steam", nullptr, profiles::COOKING},
+    {"0104", "Sweet Rice", nullptr, nullptr},
+    {"0105", "Sushi Rice (Experimental)", "Sushi Rice", profiles::SUSHI_RICE},
+    {"0106", "Express Rice (Experimental)", "Express Rice", profiles::EXPRESS_RICE},
+};
+
+const MenuEntry *find_menu_by_id(const std::string &id) {
+  for (const auto &entry : MENU_ENTRIES) {
+    if (id == entry.id) {
+      return &entry;
+    }
+  }
+  return nullptr;
+}
+
+const MenuEntry *find_menu_by_name(const std::string &name) {
+  for (const auto &entry : MENU_ENTRIES) {
+    if (name == entry.name || (entry.alt_name != nullptr && name == entry.alt_name)) {
+      return &entry;
+    }
+  }
+  return nullptr;
+}
+
+}  // namespace
+
+void CookerButton::press_action() {
+  if (this->parent_ == nullptr) {
+    return;
+  }
+  switch (this->action_) {
+    case CookerButtonAction::CANCEL: this->parent_->cancel(); break;
+    case CookerButtonAction::ACKNOWLEDGE: this->parent_->acknowledge(); break;
+    case CookerButtonAction::MUTE: this->parent_->mute(); break;
+    case CookerButtonAction::REFRESH: this->parent_->refresh(); break;
+    case CookerButtonAction::START_SELECTED_MENU: this->parent_->start_selected_menu(); break;
+    case CookerButtonAction::START_FAVORITE: this->parent_->start_favorite(); break;
+    case CookerButtonAction::START_STANDARD_RICE: this->parent_->start_profile(profiles::JINGZHU); break;
+    case CookerButtonAction::START_QUICK_RICE: this->parent_->start_profile(profiles::KUAIZHU); break;
+    case CookerButtonAction::START_PORRIDGE: this->parent_->start_profile(profiles::ZHUZHOU); break;
+    case CookerButtonAction::START_KEEP_WARM: this->parent_->start_profile(profiles::BAOWEN); break;
+    case CookerButtonAction::START_COOKING: this->parent_->start_profile(profiles::COOKING); break;
+    case CookerButtonAction::START_CAKE: this->parent_->start_profile(profiles::CAKE); break;
+    case CookerButtonAction::START_SUSHI_RICE: this->parent_->start_profile(profiles::SUSHI_RICE); break;
+    case CookerButtonAction::START_EXPRESS_RICE: this->parent_->start_profile(profiles::EXPRESS_RICE); break;
+  }
+}
 
 void ChunmiCooker::queue_command(const std::string &cmd) {
   if (this->command_queue_.size() >= 10) {
@@ -74,24 +139,11 @@ void ChunmiCooker::set_menu_profile(const std::string &profile) {
 
 void ChunmiCooker::select_menu_by_name(const std::string &name) {
   ESP_LOGI(TAG, "Selecting menu by name: %s", name.c_str());
-  if (name == "Standard Rice") {
-    this->set_menu_profile(profiles::JINGZHU);
-  } else if (name == "Quick Rice") {
-    this->set_menu_profile(profiles::KUAIZHU);
-  } else if (name == "Porridge") {
-    this->set_menu_profile(profiles::ZHUZHOU);
-  } else if (name == "Keep Warm") {
-    this->set_menu_profile(profiles::BAOWEN);
-  } else if (name == "Cooking / Steam") {
-    this->set_menu_profile(profiles::COOKING);
-  } else if (name == "Cake") {
-    this->set_menu_profile(profiles::CAKE);
-  } else if (name == "Sushi Rice" || name == "Sushi Rice (Experimental)") {
-    this->set_menu_profile(profiles::SUSHI_RICE);
-  } else if (name == "Express Rice" || name == "Express Rice (Experimental)") {
-    this->set_menu_profile(profiles::EXPRESS_RICE);
+  const MenuEntry *entry = find_menu_by_name(name);
+  if (entry != nullptr && entry->profile != nullptr) {
+    this->set_menu_profile(entry->profile);
   } else {
-    ESP_LOGW(TAG, "Unknown menu name: %s", name.c_str());
+    ESP_LOGW(TAG, "Unknown or unsupported menu name: %s", name.c_str());
   }
 }
 
@@ -101,22 +153,9 @@ void ChunmiCooker::start_selected_menu() {
     current_menu = this->menu_text_sensor_->state;
   }
   ESP_LOGI(TAG, "Starting currently selected menu: %s", current_menu.c_str());
-  if (current_menu == "Standard Rice") {
-    this->start_profile(profiles::JINGZHU);
-  } else if (current_menu == "Quick Rice") {
-    this->start_profile(profiles::KUAIZHU);
-  } else if (current_menu == "Porridge") {
-    this->start_profile(profiles::ZHUZHOU);
-  } else if (current_menu == "Keep Warm") {
-    this->start_profile(profiles::BAOWEN);
-  } else if (current_menu == "Cooking / Steam") {
-    this->start_profile(profiles::COOKING);
-  } else if (current_menu == "Cake") {
-    this->start_profile(profiles::CAKE);
-  } else if (current_menu == "Sushi Rice" || current_menu == "Sushi Rice (Experimental)") {
-    this->start_profile(profiles::SUSHI_RICE);
-  } else if (current_menu == "Express Rice" || current_menu == "Express Rice (Experimental)") {
-    this->start_profile(profiles::EXPRESS_RICE);
+  const MenuEntry *entry = find_menu_by_name(current_menu);
+  if (entry != nullptr && entry->profile != nullptr) {
+    this->start_profile(entry->profile);
   } else {
     this->start_profile(profiles::KUAIZHU);
   }
@@ -151,26 +190,12 @@ void ChunmiCooker::start_favorite() {
     return;
   }
   ESP_LOGI(TAG, "Starting stored favorite recipe: %s", this->favorite_raw_.c_str());
-  if (this->favorite_raw_ == "0001") {
-    this->start_profile(profiles::JINGZHU);
-  } else if (this->favorite_raw_ == "0002") {
-    this->start_profile(profiles::KUAIZHU);
-  } else if (this->favorite_raw_ == "0003") {
-    this->start_profile(profiles::ZHUZHOU);
-  } else if (this->favorite_raw_ == "0004") {
-    this->start_profile(profiles::BAOWEN);
-  } else if (this->favorite_raw_ == "0100" || this->favorite_raw_ == "0101" || this->favorite_raw_ == "0103") {
-    this->start_profile(profiles::COOKING);
-  } else if (this->favorite_raw_ == "0102") {
-    this->start_profile(profiles::CAKE);
-  } else if (this->favorite_raw_ == "0105") {
-    this->start_profile(profiles::SUSHI_RICE);
-  } else if (this->favorite_raw_ == "0106") {
-    this->start_profile(profiles::EXPRESS_RICE);
+  const MenuEntry *entry = find_menu_by_id(this->favorite_raw_);
+  if (entry != nullptr && entry->profile != nullptr) {
+    this->start_profile(entry->profile);
   } else {
-    char cmd[64];
-    snprintf(cmd, sizeof(cmd), "down set_start \"%s\"\r", this->favorite_raw_.c_str());
-    this->queue_command(cmd);
+    this->queue_command("down set_start \"" + this->favorite_raw_ + "\"\r");
+    this->queue_command("down get_prop \"all\"\r");
   }
 }
 
@@ -235,6 +260,7 @@ void ChunmiCooker::dump_config() {
   LOG_BINARY_SENSOR("  ", "Pot Present Binary Sensor:", this->pot_present_binary_sensor_);
   LOG_BINARY_SENSOR("  ", "Error Binary Sensor:", this->error_binary_sensor_);
   LOG_BINARY_SENSOR("  ", "Auto Keep Warm Binary Sensor:", this->auto_keep_warm_binary_sensor_);
+  LOG_SELECT("  ", "Menu Select:", this->menu_select_);
 }
 
 void ChunmiCooker::update() {
@@ -427,33 +453,20 @@ static std::string decode_stage_name(const std::string &stage_hex) {
 }
 
 static std::string decode_menu_name(const std::string &menu_hex) {
-  if (menu_hex == "0001") return "Standard Rice";
-  if (menu_hex == "0002") return "Quick Rice";
-  if (menu_hex == "0003") return "Porridge";
-  if (menu_hex == "0004") return "Keep Warm";
-  if (menu_hex == "0100") return "Cake";
-  if (menu_hex == "0101") return "Yoghurt";
-  if (menu_hex == "0102") return "Reheat Rice";
-  if (menu_hex == "0103") return "Cooking / Steam";
-  if (menu_hex == "0104") return "Sweet Rice";
-  if (menu_hex == "0105") return "Sushi Rice (Experimental)";
-  if (menu_hex == "0106") return "Express Rice (Experimental)";
+  const MenuEntry *entry = find_menu_by_id(menu_hex);
+  if (entry != nullptr) {
+    return entry->name;
+  }
   return "Custom (" + menu_hex + ")";
 }
 
 void ChunmiCooker::parse_json_result_(const std::string &json_str) {
-  JsonDocument doc;
-  DeserializationError error = deserializeJson(doc, json_str);
-  if (error) {
-    ESP_LOGW(TAG, "Failed to parse JSON status: %s", error.c_str());
-    return;
-  }
-
-  JsonArray result = doc["result"];
-  if (result.isNull() || result.size() < 7) {
-    ESP_LOGD(TAG, "JSON does not contain expected status array");
-    return;
-  }
+  esphome::json::parse_json(json_str, [this](JsonObject doc) -> bool {
+    JsonArray result = doc["result"];
+    if (result.isNull() || result.size() < 7) {
+      ESP_LOGD(TAG, "JSON does not contain expected status array");
+      return false;
+    }
 
   // Index 0: Operation Mode (func)
   const char *func_str = result[0];
@@ -495,6 +508,7 @@ void ChunmiCooker::parse_json_result_(const std::string &json_str) {
       this->menu_text_sensor_->publish_state(menu_name);
     }
     if (this->menu_select_ != nullptr &&
+        this->menu_select_->has_option(menu_name) &&
         (!this->menu_select_->has_state() || this->menu_select_->current_option() != menu_name)) {
       this->menu_select_->publish_state(menu_name);
     }
@@ -632,6 +646,8 @@ void ChunmiCooker::parse_json_result_(const std::string &json_str) {
     ESP_LOGV(TAG, "Cooker Status (polling): Mode=%s, Temp=%s, Remaining=%.0f min",
              cur_mode.c_str(), temp_str ? temp_str : "null", cur_remaining);
   }
+  return true;
+  });
 }
 
 static std::string format_runstatus_event(const std::string &status) {

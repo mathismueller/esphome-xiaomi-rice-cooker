@@ -23,15 +23,16 @@ This project heavily relied on agentic coding tools to analyze the original firm
 
 ## Usage in Your Local ESPHome Config
 
-To use this firmware in your own ESPHome setup without cloning the entire repository, reference the pre-built package directly in your YAML (see [`example.yaml`](example.yaml)):
+To use this firmware in your own ESPHome setup without cloning the entire repository, reference a tagged release of the pre-built package in your YAML (see [`example.yaml`](example.yaml)):
 
 ```yaml
 substitutions:
   name: "xiaomi-rice-cooker"
   friendly_name: "Xiaomi Rice Cooker"
+  external_components_source: "github://mathismueller/esphome-xiaomi-rice-cooker@v0.1.0"
 
 packages:
-  rice_cooker: github://mathismueller/esphome-xiaomi-rice-cooker/packages/cooker.yaml@main
+  rice_cooker: github://mathismueller/esphome-xiaomi-rice-cooker/packages/cooker.yaml@v0.1.0
 
 # Provide your local network and API credentials:
 wifi:

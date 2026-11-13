@@ -3,21 +3,8 @@ from esphome.components import button
 import esphome.config_validation as cv
 from . import chunmi_cooker_ns, ChunmiCooker, CONF_CHUNMI_COOKER_ID
 
-CancelButton = chunmi_cooker_ns.class_("CancelButton", button.Button, cg.Component)
-AcknowledgeButton = chunmi_cooker_ns.class_("AcknowledgeButton", button.Button, cg.Component)
-MuteButton = chunmi_cooker_ns.class_("MuteButton", button.Button, cg.Component)
-RefreshButton = chunmi_cooker_ns.class_("RefreshButton", button.Button, cg.Component)
-
-StartStandardRiceButton = chunmi_cooker_ns.class_("StartStandardRiceButton", button.Button, cg.Component)
-StartQuickRiceButton = chunmi_cooker_ns.class_("StartQuickRiceButton", button.Button, cg.Component)
-StartPorridgeButton = chunmi_cooker_ns.class_("StartPorridgeButton", button.Button, cg.Component)
-StartKeepWarmButton = chunmi_cooker_ns.class_("StartKeepWarmButton", button.Button, cg.Component)
-StartCookingButton = chunmi_cooker_ns.class_("StartCookingButton", button.Button, cg.Component)
-StartCakeButton = chunmi_cooker_ns.class_("StartCakeButton", button.Button, cg.Component)
-StartSushiRiceButton = chunmi_cooker_ns.class_("StartSushiRiceButton", button.Button, cg.Component)
-StartExpressRiceButton = chunmi_cooker_ns.class_("StartExpressRiceButton", button.Button, cg.Component)
-StartSelectedMenuButton = chunmi_cooker_ns.class_("StartSelectedMenuButton", button.Button, cg.Component)
-StartFavoriteButton = chunmi_cooker_ns.class_("StartFavoriteButton", button.Button, cg.Component)
+CookerButton = chunmi_cooker_ns.class_("CookerButton", button.Button)
+CookerButtonAction = chunmi_cooker_ns.enum("CookerButtonAction", is_class=True)
 
 CONF_CANCEL = "cancel"
 CONF_ACKNOWLEDGE = "acknowledge"
@@ -35,90 +22,37 @@ CONF_START_EXPRESS_RICE = "start_express_rice"
 CONF_START_SELECTED_MENU = "start_selected_menu"
 CONF_START_FAVORITE = "start_favorite"
 
+BUTTON_ACTIONS = {
+    CONF_CANCEL: (CookerButtonAction.CANCEL, "mdi:cancel"),
+    CONF_ACKNOWLEDGE: (CookerButtonAction.ACKNOWLEDGE, "mdi:bell-cancel-outline"),
+    CONF_MUTE: (CookerButtonAction.MUTE, "mdi:volume-off"),
+    CONF_REFRESH: (CookerButtonAction.REFRESH, "mdi:refresh"),
+    CONF_START_SELECTED_MENU: (CookerButtonAction.START_SELECTED_MENU, "mdi:play"),
+    CONF_START_STANDARD_RICE: (CookerButtonAction.START_STANDARD_RICE, "mdi:rice"),
+    CONF_START_QUICK_RICE: (CookerButtonAction.START_QUICK_RICE, "mdi:clock-fast"),
+    CONF_START_PORRIDGE: (CookerButtonAction.START_PORRIDGE, "mdi:bowl-mix"),
+    CONF_START_KEEP_WARM: (CookerButtonAction.START_KEEP_WARM, "mdi:heat-wave"),
+    CONF_START_COOKING: (CookerButtonAction.START_COOKING, "mdi:pot-steam"),
+    CONF_START_CAKE: (CookerButtonAction.START_CAKE, "mdi:cake-variant"),
+    CONF_START_SUSHI_RICE: (CookerButtonAction.START_SUSHI_RICE, "mdi:rice"),
+    CONF_START_EXPRESS_RICE: (CookerButtonAction.START_EXPRESS_RICE, "mdi:flash-outline"),
+    CONF_START_FAVORITE: (CookerButtonAction.START_FAVORITE, "mdi:star-play"),
+}
+
 CONFIG_SCHEMA = cv.Schema(
     {
         cv.GenerateID(CONF_CHUNMI_COOKER_ID): cv.use_id(ChunmiCooker),
-        cv.Optional(CONF_CANCEL): button.button_schema(
-            CancelButton,
-            icon="mdi:cancel",
-        ),
-        cv.Optional(CONF_ACKNOWLEDGE): button.button_schema(
-            AcknowledgeButton,
-            icon="mdi:bell-cancel-outline",
-        ),
-        cv.Optional(CONF_MUTE): button.button_schema(
-            MuteButton,
-            icon="mdi:volume-off",
-        ),
-        cv.Optional(CONF_REFRESH): button.button_schema(
-            RefreshButton,
-            icon="mdi:refresh",
-        ),
-        cv.Optional(CONF_START_SELECTED_MENU): button.button_schema(
-            StartSelectedMenuButton,
-            icon="mdi:play",
-        ),
-        cv.Optional(CONF_START_STANDARD_RICE): button.button_schema(
-            StartStandardRiceButton,
-            icon="mdi:rice",
-        ),
-        cv.Optional(CONF_START_QUICK_RICE): button.button_schema(
-            StartQuickRiceButton,
-            icon="mdi:clock-fast",
-        ),
-        cv.Optional(CONF_START_PORRIDGE): button.button_schema(
-            StartPorridgeButton,
-            icon="mdi:bowl-mix",
-        ),
-        cv.Optional(CONF_START_KEEP_WARM): button.button_schema(
-            StartKeepWarmButton,
-            icon="mdi:heat-wave",
-        ),
-        cv.Optional(CONF_START_COOKING): button.button_schema(
-            StartCookingButton,
-            icon="mdi:pot-steam",
-        ),
-        cv.Optional(CONF_START_CAKE): button.button_schema(
-            StartCakeButton,
-            icon="mdi:cake-variant",
-        ),
-        cv.Optional(CONF_START_SUSHI_RICE): button.button_schema(
-            StartSushiRiceButton,
-            icon="mdi:rice",
-        ),
-        cv.Optional(CONF_START_EXPRESS_RICE): button.button_schema(
-            StartExpressRiceButton,
-            icon="mdi:flash-outline",
-        ),
-        cv.Optional(CONF_START_FAVORITE): button.button_schema(
-            StartFavoriteButton,
-            icon="mdi:star-play",
-        ),
+        **{
+            cv.Optional(key): button.button_schema(CookerButton, icon=icon)
+            for key, (_, icon) in BUTTON_ACTIONS.items()
+        },
     }
 )
 
 
 async def to_code(config):
     hub = await cg.get_variable(config[CONF_CHUNMI_COOKER_ID])
-    button_configs = [
-        (CONF_CANCEL, CancelButton),
-        (CONF_ACKNOWLEDGE, AcknowledgeButton),
-        (CONF_MUTE, MuteButton),
-        (CONF_REFRESH, RefreshButton),
-        (CONF_START_SELECTED_MENU, StartSelectedMenuButton),
-        (CONF_START_STANDARD_RICE, StartStandardRiceButton),
-        (CONF_START_QUICK_RICE, StartQuickRiceButton),
-        (CONF_START_PORRIDGE, StartPorridgeButton),
-        (CONF_START_KEEP_WARM, StartKeepWarmButton),
-        (CONF_START_COOKING, StartCookingButton),
-        (CONF_START_CAKE, StartCakeButton),
-        (CONF_START_SUSHI_RICE, StartSushiRiceButton),
-        (CONF_START_EXPRESS_RICE, StartExpressRiceButton),
-        (CONF_START_FAVORITE, StartFavoriteButton),
-    ]
-
-    for conf_key, _ in button_configs:
+    for conf_key, (action, _) in BUTTON_ACTIONS.items():
         if conf_key in config:
-            b = await button.new_button(config[conf_key])
-            await cg.register_component(b, config[conf_key])
+            b = await button.new_button(config[conf_key], action)
             cg.add(b.set_parent(hub))

@@ -3,7 +3,7 @@ from esphome.components import select
 import esphome.config_validation as cv
 from . import chunmi_cooker_ns, ChunmiCooker, CONF_CHUNMI_COOKER_ID
 
-MenuSelect = chunmi_cooker_ns.class_("MenuSelect", select.Select, cg.Component)
+MenuSelect = chunmi_cooker_ns.class_("MenuSelect", select.Select)
 
 CONF_MENU_SELECT = "menu_select"
 
@@ -34,6 +34,5 @@ async def to_code(config):
                 "Express Rice (Experimental)",
             ],
         )
-        await cg.register_component(sel, config[CONF_MENU_SELECT])
         cg.add(sel.set_parent(hub))
         cg.add(hub.set_menu_select(sel))
