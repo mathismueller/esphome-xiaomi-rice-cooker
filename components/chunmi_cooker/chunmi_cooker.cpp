@@ -26,7 +26,7 @@ constexpr MenuEntry MENU_ENTRIES[] = {
     {"0003", "Porridge", nullptr, profiles::ZHUZHOU},
     {"0004", "Keep Warm", nullptr, profiles::BAOWEN},
     {"0100", "Cake", nullptr, profiles::CAKE},
-    {"0101", "Yoghurt", nullptr, nullptr},
+    {"0101", "Yoghurt", nullptr, profiles::YOGHURT},
     {"0102", "Reheat Rice", nullptr, nullptr},
     {"0103", "Cooking / Steam", nullptr, profiles::COOKING},
     {"0104", "Sweet Rice", nullptr, nullptr},
@@ -71,6 +71,7 @@ void CookerButton::press_action() {
     case CookerButtonAction::START_KEEP_WARM: this->parent_->start_profile(profiles::BAOWEN); break;
     case CookerButtonAction::START_COOKING: this->parent_->start_profile(profiles::COOKING); break;
     case CookerButtonAction::START_CAKE: this->parent_->start_profile(profiles::CAKE); break;
+    case CookerButtonAction::START_YOGHURT: this->parent_->start_profile(profiles::YOGHURT); break;
     case CookerButtonAction::START_SUSHI_RICE: this->parent_->start_profile(profiles::SUSHI_RICE); break;
     case CookerButtonAction::START_EXPRESS_RICE: this->parent_->start_profile(profiles::EXPRESS_RICE); break;
   }

@@ -17,6 +17,7 @@ CONF_START_PORRIDGE = "start_porridge"
 CONF_START_KEEP_WARM = "start_keep_warm"
 CONF_START_COOKING = "start_cooking"
 CONF_START_CAKE = "start_cake"
+CONF_START_YOGHURT = "start_yoghurt"
 CONF_START_SUSHI_RICE = "start_sushi_rice"
 CONF_START_EXPRESS_RICE = "start_express_rice"
 CONF_START_SELECTED_MENU = "start_selected_menu"
@@ -34,6 +35,7 @@ BUTTON_ACTIONS = {
     CONF_START_KEEP_WARM: (CookerButtonAction.START_KEEP_WARM, "mdi:heat-wave"),
     CONF_START_COOKING: (CookerButtonAction.START_COOKING, "mdi:pot-steam"),
     CONF_START_CAKE: (CookerButtonAction.START_CAKE, "mdi:cake-variant"),
+    CONF_START_YOGHURT: (CookerButtonAction.START_YOGHURT, "mdi:cup"),
     CONF_START_SUSHI_RICE: (CookerButtonAction.START_SUSHI_RICE, "mdi:rice"),
     CONF_START_EXPRESS_RICE: (CookerButtonAction.START_EXPRESS_RICE, "mdi:flash-outline"),
     CONF_START_FAVORITE: (CookerButtonAction.START_FAVORITE, "mdi:star-play"),

@@ -30,6 +30,7 @@ async def to_code(config):
                 "Keep Warm",
                 "Cooking / Steam",
                 "Cake",
+                "Yoghurt",
                 "Sushi Rice (Experimental)",
                 "Express Rice (Experimental)",
             ],
