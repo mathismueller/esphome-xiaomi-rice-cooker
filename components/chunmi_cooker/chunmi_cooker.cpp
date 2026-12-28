@@ -52,6 +52,17 @@ const MenuEntry *find_menu_by_name(const std::string &name) {
   return nullptr;
 }
 
+static std::string load_profile(const char *profile_p) {
+#ifdef USE_ESP8266
+  size_t len = strlen_P(profile_p);
+  std::string out(len, '\0');
+  memcpy_P(out.data(), profile_p, len);
+  return out;
+#else
+  return std::string(profile_p);
+#endif
+}
+
 }  // namespace
 
 void CookerButton::press_action() {
@@ -65,15 +76,15 @@ void CookerButton::press_action() {
     case CookerButtonAction::REFRESH: this->parent_->refresh(); break;
     case CookerButtonAction::START_SELECTED_MENU: this->parent_->start_selected_menu(); break;
     case CookerButtonAction::START_FAVORITE: this->parent_->start_favorite(); break;
-    case CookerButtonAction::START_STANDARD_RICE: this->parent_->start_profile(profiles::JINGZHU); break;
-    case CookerButtonAction::START_QUICK_RICE: this->parent_->start_profile(profiles::KUAIZHU); break;
-    case CookerButtonAction::START_PORRIDGE: this->parent_->start_profile(profiles::ZHUZHOU); break;
-    case CookerButtonAction::START_KEEP_WARM: this->parent_->start_profile(profiles::BAOWEN); break;
-    case CookerButtonAction::START_COOKING: this->parent_->start_profile(profiles::COOKING); break;
-    case CookerButtonAction::START_CAKE: this->parent_->start_profile(profiles::CAKE); break;
-    case CookerButtonAction::START_YOGHURT: this->parent_->start_profile(profiles::YOGHURT); break;
-    case CookerButtonAction::START_SUSHI_RICE: this->parent_->start_profile(profiles::SUSHI_RICE); break;
-    case CookerButtonAction::START_EXPRESS_RICE: this->parent_->start_profile(profiles::EXPRESS_RICE); break;
+    case CookerButtonAction::START_STANDARD_RICE: this->parent_->start_profile(load_profile(profiles::JINGZHU)); break;
+    case CookerButtonAction::START_QUICK_RICE: this->parent_->start_profile(load_profile(profiles::KUAIZHU)); break;
+    case CookerButtonAction::START_PORRIDGE: this->parent_->start_profile(load_profile(profiles::ZHUZHOU)); break;
+    case CookerButtonAction::START_KEEP_WARM: this->parent_->start_profile(load_profile(profiles::BAOWEN)); break;
+    case CookerButtonAction::START_COOKING: this->parent_->start_profile(load_profile(profiles::COOKING)); break;
+    case CookerButtonAction::START_CAKE: this->parent_->start_profile(load_profile(profiles::CAKE)); break;
+    case CookerButtonAction::START_YOGHURT: this->parent_->start_profile(load_profile(profiles::YOGHURT)); break;
+    case CookerButtonAction::START_SUSHI_RICE: this->parent_->start_profile(load_profile(profiles::SUSHI_RICE)); break;
+    case CookerButtonAction::START_EXPRESS_RICE: this->parent_->start_profile(load_profile(profiles::EXPRESS_RICE)); break;
   }
 }
 
@@ -142,7 +153,7 @@ void ChunmiCooker::select_menu_by_name(const std::string &name) {
   ESP_LOGI(TAG, "Selecting menu by name: %s", name.c_str());
   const MenuEntry *entry = find_menu_by_name(name);
   if (entry != nullptr && entry->profile != nullptr) {
-    this->set_menu_profile(entry->profile);
+    this->set_menu_profile(load_profile(entry->profile));
   } else {
     ESP_LOGW(TAG, "Unknown or unsupported menu name: %s", name.c_str());
   }
@@ -156,9 +167,9 @@ void ChunmiCooker::start_selected_menu() {
   ESP_LOGI(TAG, "Starting currently selected menu: %s", current_menu.c_str());
   const MenuEntry *entry = find_menu_by_name(current_menu);
   if (entry != nullptr && entry->profile != nullptr) {
-    this->start_profile(entry->profile);
+    this->start_profile(load_profile(entry->profile));
   } else {
-    this->start_profile(profiles::KUAIZHU);
+    this->start_profile(load_profile(profiles::KUAIZHU));
   }
 }
 
@@ -193,7 +204,7 @@ void ChunmiCooker::start_favorite() {
   ESP_LOGI(TAG, "Starting stored favorite recipe: %s", this->favorite_raw_.c_str());
   const MenuEntry *entry = find_menu_by_id(this->favorite_raw_);
   if (entry != nullptr && entry->profile != nullptr) {
-    this->start_profile(entry->profile);
+    this->start_profile(load_profile(entry->profile));
   } else {
     this->queue_command("down set_start \"" + this->favorite_raw_ + "\"\r");
     this->queue_command("down get_prop \"all\"\r");

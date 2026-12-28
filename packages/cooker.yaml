@@ -14,6 +14,9 @@ esp8266:
 logger:
   hardware_uart: UART1
   baud_rate: 115200 # Outputs on GPIO2 (routed to UART2 header TX)
+  level: VERBOSE
+  initial_level: DEBUG
+  runtime_tag_levels: true
 
 ota:
   - platform: esphome
@@ -45,6 +48,9 @@ select:
   - platform: chunmi_cooker
     menu_select:
       name: "Menu Select"
+  - platform: logger
+    name: "Log Level"
+    entity_category: diagnostic
 
 button:
   - platform: chunmi_cooker
@@ -124,6 +130,10 @@ text_sensor:
     last_event:
       name: "Last Event"
       entity_category: diagnostic
+    raw_status:
+      name: "Raw Status"
+      entity_category: diagnostic
+      disabled_by_default: true
     error:
       name: "Error Description"
       entity_category: diagnostic
@@ -189,5 +199,8 @@ wifi:
   on_disconnect:
     - lambda: |-
         id(my_cooker).set_network_state("offline");
+
+network:
+  enable_ipv6: true
 
 captive_portal:
