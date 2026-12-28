@@ -122,6 +122,9 @@ classDiagram
 | **Control** | Start Sushi Rice (Experimental) | `button` | Sends `down set_start "<profile>"\r` | Starts 50-min Sushi Rice profile |
 | **Control** | Start Express Rice (Experimental) | `button` | Sends `down set_start "<profile>"\r` | Starts 30-min Express Rice profile |
 | **Control** | Start Hotpot | `button` | Sends `down set_start "<profile>"\r` | Starts custom 2h Hotpot profile (`0107`, 30m–4h adjustable, keep-warm off) |
+| **Control** | Start Sous-Vide | `button` | Sends `down set_start "<profile>"\r` | Starts custom 60 °C Sous-Vide hold (`0108`, `IH=3/16s`, `lid=5/32s`, 2h, 30m–24h adjustable) |
+| **Control** | Start Chocolate Melt | `button` | Sends `down set_start "<profile>"\r` | Starts custom 45 °C Chocolate Melt hold (`0109`, `IH=2/16s`, `lid=2/32s`, 45m, 10m–4h adjustable) |
+| **Control** | Start Chocolate Temper | `button` | Sends `down set_start "<profile>"\r` | Starts custom 31 °C Chocolate Temper hold (`010A`, `IH=1/32s`, `lid=0/32s`, 2h, 15m–8h adjustable) |
 | **Control** | Start Favorite | `button` | Sends `down set_start "<favorite>"\r` | Starts the stored favorite program (MCU slot 5) |
 | **Control / Config** | Set Selected as Favorite | `button` | Sends `down set_menu "<profile>"\r` | Saves currently selected extended profile (`>= 0x0100`) to MCU slot 5 |
 | **Control** | Mute Warnings | `button` | Sends `down set_func "nowarn"\r` | Suppresses recurring reminder beeps |
@@ -136,6 +139,7 @@ The ESPHome node exposes native services directly callable from Home Assistant a
 | Service / Action | Parameters | Description |
 | :--- | :--- | :--- |
 | `start_with_duration` | `menu` (str), `minutes` (int) | Starts an adjustable profile (by name or hex ID, e.g. `"Hotpot"` / `"0107"`) with custom duration clamped to `[min, max]` and recomputed CRC-16 |
+| `start_temp_hold` | `target_temp` (int), `minutes` (int) | Starts a custom constant-temperature hold (`010B`, 20–115 °C, 1–1439 min) using the `yoghurt` hold-table template with auto-scaled IH/lid PWM bursts |
 | `set_interaction` | `settings` (str), `led_sec` (int), `lid_sec` (int), `alarm_sec` (int) | Configures interaction flags (`0x01` LED timeout, `0x02` lid warning, `0x04` alarm/beeper), LED timeout, lid alarm, and buzzer delay using `down set_interaction "<flags>,<led>,<lid>,<alarm>"\r` (also accepts legacy 4-hex `result[7]` masks) |
 | `set_led_timeout` | `seconds` (int) | Configures LED timeout delay in seconds while preserving other interaction settings |
 | `set_lid_warning_timeout` | `seconds` (int) | Configures lid open alarm threshold in seconds |
@@ -164,6 +168,12 @@ data:
   menu: "Hotpot"
   minutes: 90
 
+# Example 4: Start a 58 °C sous-vide hold for 3 hours (180 min)
+action: esphome.xiaomi_rice_cooker_start_temp_hold
+data:
+  target_temp: 58
+  minutes: 180
+
 # Example 4: Send diagnostic raw ASCII command
 action: esphome.xiaomi_rice_cooker_send_raw_command
 data:
@@ -174,7 +184,7 @@ data:
 Entities are structured via native ESPHome/Home Assistant `entity_category` tags to ensure clean separation on device pages and dashboards:
 1. **Primary Controls & Actions** (Default category, rendered at top):
    - Menu Select (`select.menu_select`), Start Selected Menu, Cancel - Stop.
-   - Quick Start Presets (Quick Rice, Standard Rice, Porridge, Keep Warm, Cooking, Cake, Yoghurt, Hotpot, Sushi Rice [Experimental], Express Rice [Experimental], Start Favorite).
+   - Quick Start Presets (Quick Rice, Standard Rice, Porridge, Keep Warm, Cooking, Cake, Yoghurt, Hotpot, Sous-Vide, Chocolate Melt, Chocolate Temper, Sushi Rice [Experimental], Express Rice [Experimental], Start Favorite).
 2. **Primary Status & Cooking Telemetry** (Default category, rendered under Sensors):
    - Remaining Time, Mode, Stage, Menu, Favorite.
    - Temperature, Lid Temperature, Inner Pot Present, Auto Keep Warm, Program Duration, Delay Time, Error.

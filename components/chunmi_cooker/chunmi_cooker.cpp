@@ -37,11 +37,26 @@ constexpr MenuEntry MENU_ENTRIES[] = {
     {"0105", "Sushi Rice (Experimental)", "Sushi Rice", profiles::SUSHI_RICE},
     {"0106", "Express Rice (Experimental)", "Express Rice", profiles::EXPRESS_RICE},
     {"0107", "Hotpot", nullptr, profiles::HOTPOT},
+    {"0108", "Sous-Vide", nullptr, profiles::SOUS_VIDE},
+    {"0109", "Chocolate Melt", nullptr, profiles::CHOCOLATE_MELT},
+    {"010A", "Chocolate Temper", nullptr, profiles::CHOCOLATE_TEMPER},
+    {"010B", "Temp Hold", nullptr, nullptr},
 };
 
 const MenuEntry *find_menu_by_id(const std::string &id) {
   for (const auto &entry : MENU_ENTRIES) {
-    if (id == entry.id) {
+    if (id.length() != strlen(entry.id)) {
+      continue;
+    }
+    bool match = true;
+    for (size_t i = 0; i < id.length(); i++) {
+      if (std::tolower(static_cast<unsigned char>(id[i])) !=
+          std::tolower(static_cast<unsigned char>(entry.id[i]))) {
+        match = false;
+        break;
+      }
+    }
+    if (match) {
       return &entry;
     }
   }
@@ -79,12 +94,10 @@ static int hex_nibble(char c) {
   return -1;
 }
 
-static bool patch_profile_duration(std::string &profile, uint16_t minutes, uint16_t &applied_minutes) {
-  // Expected 242 hex chars (121 bytes): bytes 3..4 = HH:MM nominal, 5..6 = max, 7..8 = min, 119..120 = CRC-16 BE.
+static bool decode_profile_hex(const std::string &profile, uint8_t raw[121]) {
   if (profile.length() != 242) {
     return false;
   }
-  uint8_t raw[121];
   for (size_t i = 0; i < 121; i++) {
     int hi = hex_nibble(profile[i * 2]);
     int lo = hex_nibble(profile[i * 2 + 1]);
@@ -92,6 +105,27 @@ static bool patch_profile_duration(std::string &profile, uint16_t minutes, uint1
       return false;
     }
     raw[i] = static_cast<uint8_t>((hi << 4) | lo);
+  }
+  return true;
+}
+
+static void encode_profile_hex(uint8_t raw[121], std::string &profile) {
+  uint16_t crc = crc16_ccitt_zero(raw, 119);
+  raw[119] = static_cast<uint8_t>((crc >> 8) & 0xFF);
+  raw[120] = static_cast<uint8_t>(crc & 0xFF);
+  profile.resize(242);
+  static const char HEX_CHARS[] = "0123456789ABCDEF";
+  for (size_t i = 0; i < 121; i++) {
+    profile[i * 2] = HEX_CHARS[(raw[i] >> 4) & 0x0F];
+    profile[i * 2 + 1] = HEX_CHARS[raw[i] & 0x0F];
+  }
+}
+
+static bool patch_profile_duration(std::string &profile, uint16_t minutes, uint16_t &applied_minutes) {
+  // Expected 242 hex chars (121 bytes): bytes 3..4 = HH:MM nominal, 5..6 = max, 7..8 = min, 119..120 = CRC-16 BE.
+  uint8_t raw[121];
+  if (!decode_profile_hex(profile, raw)) {
+    return false;
   }
 
   uint16_t min_dur = static_cast<uint16_t>(raw[7]) * 60 + raw[8];
@@ -108,15 +142,7 @@ static bool patch_profile_duration(std::string &profile, uint16_t minutes, uint1
 
   raw[3] = static_cast<uint8_t>(clamped / 60);
   raw[4] = static_cast<uint8_t>(clamped % 60);
-  uint16_t crc = crc16_ccitt_zero(raw, 119);
-  raw[119] = static_cast<uint8_t>((crc >> 8) & 0xFF);
-  raw[120] = static_cast<uint8_t>(crc & 0xFF);
-
-  static const char HEX_CHARS[] = "0123456789ABCDEF";
-  for (size_t i = 0; i < 121; i++) {
-    profile[i * 2] = HEX_CHARS[(raw[i] >> 4) & 0x0F];
-    profile[i * 2 + 1] = HEX_CHARS[raw[i] & 0x0F];
-  }
+  encode_profile_hex(raw, profile);
   applied_minutes = clamped;
   return true;
 }
@@ -178,6 +204,9 @@ void CookerButton::press_action() {
     case CookerButtonAction::START_SUSHI_RICE: this->parent_->start_profile(load_profile(profiles::SUSHI_RICE)); break;
     case CookerButtonAction::START_EXPRESS_RICE: this->parent_->start_profile(load_profile(profiles::EXPRESS_RICE)); break;
     case CookerButtonAction::START_HOTPOT: this->parent_->start_profile(load_profile(profiles::HOTPOT)); break;
+    case CookerButtonAction::START_SOUS_VIDE: this->parent_->start_profile(load_profile(profiles::SOUS_VIDE)); break;
+    case CookerButtonAction::START_CHOCOLATE_MELT: this->parent_->start_profile(load_profile(profiles::CHOCOLATE_MELT)); break;
+    case CookerButtonAction::START_CHOCOLATE_TEMPER: this->parent_->start_profile(load_profile(profiles::CHOCOLATE_TEMPER)); break;
   }
 }
 
@@ -286,6 +315,65 @@ void ChunmiCooker::start_with_duration(const std::string &menu, uint16_t minutes
     ESP_LOGI(TAG, "Starting '%s' (%s) with custom duration: %u min",
              entry->name, entry->id, applied_minutes);
   }
+  this->start_profile(profile);
+}
+
+void ChunmiCooker::start_temp_hold(uint8_t target_temp, uint16_t minutes) {
+  uint8_t temp = target_temp < 20 ? 20 : (target_temp > 115 ? 115 : target_temp);
+  uint16_t dur = minutes < 1 ? 1 : (minutes > 23 * 60 + 59 ? 23 * 60 + 59 : minutes);
+
+  uint8_t ih_duty = 3;
+  uint8_t ih_period = 16;
+  uint8_t lid_duty = 5;
+  if (temp <= 36) {
+    ih_duty = 1;
+    ih_period = 32;
+    lid_duty = 0;
+  } else if (temp <= 49) {
+    ih_duty = 2;
+    ih_period = 16;
+    lid_duty = 2;
+  } else if (temp >= 75) {
+    ih_duty = 4;
+    ih_period = 16;
+    lid_duty = 5;
+  }
+
+  std::string profile = load_profile(profiles::SOUS_VIDE);
+  uint8_t raw[121];
+  if (!decode_profile_hex(profile, raw)) {
+    ESP_LOGE(TAG, "Failed to decode SOUS_VIDE template profile");
+    return;
+  }
+
+  // Menu ID 0x010B ("Temp Hold"), adjustable 00:01..23:59, keep-warm off
+  raw[0] = 0x01;
+  raw[1] = 0x0B;
+  raw[2] = 0x0B;
+  raw[3] = static_cast<uint8_t>(dur / 60);
+  raw[4] = static_cast<uint8_t>(dur % 60);
+  raw[5] = 23;
+  raw[6] = 59;
+  raw[7] = 0;
+  raw[8] = 1;
+
+  // Patch Row 2 (skipped, dur=0), Row 6/7/8 lid cutoffs, and Row 8 hold parameters
+  raw[0x47] = 0;
+  raw[0x48] = temp;
+  raw[0x49] = ih_duty;
+  raw[0x5C] = temp;
+  raw[0x5D] = lid_duty;
+  raw[0x63] = temp;
+  raw[0x65] = 0xFF;
+  raw[0x66] = 117;
+  raw[0x67] = temp;
+  raw[0x69] = ih_duty;
+  raw[0x6A] = temp;
+  raw[0x6B] = ih_period;
+
+  encode_profile_hex(raw, profile);
+  ESP_LOGI(TAG, "Starting Temp Hold (010B): target=%u C, duration=%u min (IH %u/%us, lid %u/32s)",
+           temp, dur, ih_duty, ih_period, lid_duty);
   this->start_profile(profile);
 }
 

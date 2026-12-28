@@ -21,6 +21,9 @@ CONF_START_YOGHURT = "start_yoghurt"
 CONF_START_SUSHI_RICE = "start_sushi_rice"
 CONF_START_EXPRESS_RICE = "start_express_rice"
 CONF_START_HOTPOT = "start_hotpot"
+CONF_START_SOUS_VIDE = "start_sous_vide"
+CONF_START_CHOCOLATE_MELT = "start_chocolate_melt"
+CONF_START_CHOCOLATE_TEMPER = "start_chocolate_temper"
 CONF_START_SELECTED_MENU = "start_selected_menu"
 CONF_START_FAVORITE = "start_favorite"
 CONF_SET_SELECTED_AS_FAVORITE = "set_selected_as_favorite"
@@ -41,6 +44,9 @@ BUTTON_ACTIONS = {
     CONF_START_SUSHI_RICE: (CookerButtonAction.START_SUSHI_RICE, "mdi:rice"),
     CONF_START_EXPRESS_RICE: (CookerButtonAction.START_EXPRESS_RICE, "mdi:flash-outline"),
     CONF_START_HOTPOT: (CookerButtonAction.START_HOTPOT, "mdi:pot-mix"),
+    CONF_START_SOUS_VIDE: (CookerButtonAction.START_SOUS_VIDE, "mdi:thermometer-water"),
+    CONF_START_CHOCOLATE_MELT: (CookerButtonAction.START_CHOCOLATE_MELT, "mdi:pot-steam-outline"),
+    CONF_START_CHOCOLATE_TEMPER: (CookerButtonAction.START_CHOCOLATE_TEMPER, "mdi:thermometer-low"),
     CONF_START_FAVORITE: (CookerButtonAction.START_FAVORITE, "mdi:star-play"),
     CONF_SET_SELECTED_AS_FAVORITE: (CookerButtonAction.SET_SELECTED_AS_FAVORITE, "mdi:star-plus"),
 }
