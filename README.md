@@ -29,10 +29,10 @@ To use this firmware in your own ESPHome setup without cloning the entire reposi
 substitutions:
   name: "xiaomi-rice-cooker"
   friendly_name: "Xiaomi Rice Cooker"
-  external_components_source: "github://mathismueller/esphome-xiaomi-rice-cooker@v0.2.0"
+  external_components_source: "github://mathismueller/esphome-xiaomi-rice-cooker@v0.2.1"
 
 packages:
-  rice_cooker: github://mathismueller/esphome-xiaomi-rice-cooker/packages/cooker.yaml@v0.2.0
+  rice_cooker: github://mathismueller/esphome-xiaomi-rice-cooker/packages/cooker.yaml@v0.2.1
 
 # Provide your local network and API credentials:
 wifi:

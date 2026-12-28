@@ -198,6 +198,9 @@ wifi:
   on_disconnect:
     - lambda: |-
         id(my_cooker).set_network_state("offline");
+  on_ap_start:
+    - lambda: |-
+        id(my_cooker).set_network_state("uap");
 
 network:
   enable_ipv6: true

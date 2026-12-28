@@ -68,8 +68,8 @@ All downlink commands are ASCII strings prefixed with `down ` and terminated by 
 | `down set_cookmenu <slot_hex>\r` | Hex slot (`1`, `2`, `3`, ...) | Selects a built-in preset slot when idle without sending a 242-char profile. |
 | `down set_cookstart\r` | None | Starts the currently selected menu when idle without resending a 242-char profile. |
 | `down set_setting "<b0>,<b1>[,...]"\r` | Quoted hex params | Updates `0x10000190[0x3a..0x3b]` (and 5 clock/time bytes `0x10000395..0x10000391` when `b1 == 1`) and persists to flash `0xeb000`. |
-| `down get_setting\r` | None | Returns `result "%02x%02x"\r\n` (`0x10000190[0x3a..0x3b]`). |
-| `down get_cook_data\r` | None | Returns `result "<92 hex chars>"\r\n` (46 bytes from `0x10001a5f`). |
+| `down get_setting\r` | None | Returns `result "%02x%02x"\r\n` (`0x100001ca..0x100001cb`). Byte 0 (`0..1`) omits the recipe ID from `event riceready` when nonzero; byte 1 (`0..2`) controls clock/timer sync behavior (`1` skips `0x99ca` reset and accepts 5 clock bytes in `set_setting`). |
+| `down get_cook_data\r` | None | Returns `result "<92 hex chars>"\r\n` (46 bytes from `0x10001a5f`): per-stage cooking execution log (3 header bytes, 10 × 4-byte stage slots written at `0xa30a`, 3 tail bytes captured at stage 5). |
 | `down set_factory_reset\r` | None | Resets MCU state/settings. |
 | `down MIIO_net_change cloud\r` / `uap\r` / `updating\r` / `unprov\r` | None | Additional supported Wi-Fi state LED announcements. |
 | `down MIIO_model_req\r` | None | Requests `model chunmi.cooker.normal2\r\n`. |

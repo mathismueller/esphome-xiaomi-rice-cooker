@@ -110,8 +110,8 @@ Complete list of all 21 commands recognized by the MCU (in exact dispatch order)
 | `set_cookmenu <slot_hex>` | `0x558e..0x561e` | Selects built-in preset slot (`1`, `2`, `3`, etc.) when idle without uploading a 242-char profile. |
 | `set_cookstart` | `0x57b2..0x57d6` | Starts the currently selected menu (`[0x10000190+0xf]=1`) when idle without resending a 242-char profile. |
 | `set_setting` | `0x5a14..0x5b1a` | Parses quoted hex params, stores `0x10000190[0x3a..0x3b]` (if byte 1 == `1`, also parses 5 clock/time bytes `0x10000395..0x10000391`), persists to flash `0xeb000`. |
-| `get_setting` | `0x5b1c..0x5b2c` → `0x45d2` | Sets `[0x10000190]=0x17`; replies `result "%02x%02x"\r\n` (`0x10000190[0x3a..0x3b]`). |
-| `get_cook_data` | `0x5b2e..0x5b48` → `0x46b6` | Sets `[0x10000190]=0x13`; replies `result "<92 hex chars>"\r\n` (46 bytes from `0x10001a5f`). |
+| `get_setting` | `0x5b1c..0x5b2c` → `0x45d2` | Sets `[0x10000190]=0x17`; replies `result "%02x%02x"\r\n` (`0x100001ca..0x100001cb`). Byte 0 (`0..1`) suppresses `"%04x",` in `event riceready` (`0x4054`/`0x4076`); byte 1 (`0..2`) controls clock-sync reset (`1` skips `0x99ca` at `0x5fe2`). |
+| `get_cook_data` | `0x5b2e..0x5b48` → `0x46b6` | Sets `[0x10000190]=0x13`; replies `result "<92 hex chars>"\r\n` (46 bytes from `0x10001a5f`): per-stage cooking summary (3 header bytes, 10 × 4-byte stage slots written at `0xa30a`, 3 tail bytes captured at stage 5). |
 | `update_fw` | `0x5b9c..0x5bd8` → `0x46fa` | Sets `[0x10000190]=9`; replies `result "busy"\r` if running, else sets `[0x10000190+0x18]=1` and replies `result "ready"\r`. |
 | `MIIO_net_change uap` | `0x5bda..0x5c06` | Sets `[0x100001b0]=3`; persists to flash `0xef000`. |
 | `MIIO_net_change cloud` | `0x5cb4..0x5cdc` | Sets `[0x100001b0]=2`; persists to flash `0xef000` if `0x10000318==0`. |
