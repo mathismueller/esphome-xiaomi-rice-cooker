@@ -121,6 +121,7 @@ classDiagram
 | **Control** | Start Yoghurt | `button` | Sends `down set_start "<profile>"\r` | Starts Yoghurt fermentation |
 | **Control** | Start Sushi Rice (Experimental) | `button` | Sends `down set_start "<profile>"\r` | Starts 50-min Sushi Rice profile |
 | **Control** | Start Express Rice (Experimental) | `button` | Sends `down set_start "<profile>"\r` | Starts 30-min Express Rice profile |
+| **Control** | Start Hotpot | `button` | Sends `down set_start "<profile>"\r` | Starts custom 2h Hotpot profile (`0107`, 30m–4h adjustable, keep-warm off) |
 | **Control** | Start Favorite | `button` | Sends `down set_start "<favorite>"\r` | Starts the stored favorite program |
 | **Control** | Mute Warnings | `button` | Sends `down set_func "nowarn"\r` | Suppresses recurring reminder beeps |
 | **Control / Diagnostic** | Refresh Status | `button` | Sends `down get_prop "all"\r` | Triggers immediate status refresh |
@@ -165,7 +166,7 @@ data:
 Entities are structured via native ESPHome/Home Assistant `entity_category` tags to ensure clean separation on device pages and dashboards:
 1. **Primary Controls & Actions** (Default category, rendered at top):
    - Menu Select (`select.menu_select`), Start Selected Menu, Cancel - Stop.
-   - Quick Start Presets (Quick Rice, Standard Rice, Porridge, Keep Warm, Cooking, Cake, Yoghurt, Sushi Rice [Experimental], Express Rice [Experimental], Start Favorite).
+   - Quick Start Presets (Quick Rice, Standard Rice, Porridge, Keep Warm, Cooking, Cake, Yoghurt, Hotpot, Sushi Rice [Experimental], Express Rice [Experimental], Start Favorite).
 2. **Primary Status & Cooking Telemetry** (Default category, rendered under Sensors):
    - Remaining Time, Mode, Stage, Menu, Favorite.
    - Temperature, Lid Temperature, Inner Pot Present, Auto Keep Warm, Program Duration, Delay Time, Error.

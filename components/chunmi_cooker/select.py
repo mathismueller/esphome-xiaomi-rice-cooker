@@ -33,6 +33,7 @@ async def to_code(config):
                 "Yoghurt",
                 "Sushi Rice (Experimental)",
                 "Express Rice (Experimental)",
+                "Hotpot",
             ],
         )
         cg.add(sel.set_parent(hub))

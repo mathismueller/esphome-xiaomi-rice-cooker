@@ -79,6 +79,8 @@ button:
       name: "Start Sushi Rice (Experimental)"
     start_express_rice:
       name: "Start Express Rice (Experimental)"
+    start_hotpot:
+      name: "Start Hotpot"
     start_favorite:
       name: "Start Favorite"
 

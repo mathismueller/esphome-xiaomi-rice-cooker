@@ -20,6 +20,7 @@ CONF_START_CAKE = "start_cake"
 CONF_START_YOGHURT = "start_yoghurt"
 CONF_START_SUSHI_RICE = "start_sushi_rice"
 CONF_START_EXPRESS_RICE = "start_express_rice"
+CONF_START_HOTPOT = "start_hotpot"
 CONF_START_SELECTED_MENU = "start_selected_menu"
 CONF_START_FAVORITE = "start_favorite"
 
@@ -38,6 +39,7 @@ BUTTON_ACTIONS = {
     CONF_START_YOGHURT: (CookerButtonAction.START_YOGHURT, "mdi:cup"),
     CONF_START_SUSHI_RICE: (CookerButtonAction.START_SUSHI_RICE, "mdi:rice"),
     CONF_START_EXPRESS_RICE: (CookerButtonAction.START_EXPRESS_RICE, "mdi:flash-outline"),
+    CONF_START_HOTPOT: (CookerButtonAction.START_HOTPOT, "mdi:pot-mix"),
     CONF_START_FAVORITE: (CookerButtonAction.START_FAVORITE, "mdi:star-play"),
 }
 

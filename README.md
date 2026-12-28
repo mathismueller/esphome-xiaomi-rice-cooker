@@ -29,10 +29,10 @@ To use this firmware in your own ESPHome setup without cloning the entire reposi
 substitutions:
   name: "xiaomi-rice-cooker"
   friendly_name: "Xiaomi Rice Cooker"
-  external_components_source: "github://mathismueller/esphome-xiaomi-rice-cooker@v0.2.1"
+  external_components_source: "github://mathismueller/esphome-xiaomi-rice-cooker@v0.3.0"
 
 packages:
-  rice_cooker: github://mathismueller/esphome-xiaomi-rice-cooker/packages/cooker.yaml@v0.2.1
+  rice_cooker: github://mathismueller/esphome-xiaomi-rice-cooker/packages/cooker.yaml@v0.3.0
 
 # Provide your local network and API credentials:
 wifi:
@@ -89,7 +89,7 @@ Detailed technical documentation is available under [`documentation/`](documenta
 
 The firmware exposes full telemetry and control directly to Home Assistant without cloud dependencies:
 
-* **Control & Presets**: Menu selector, cycle stop/cancel, and one-touch start buttons for Quick Rice, Standard Rice, Porridge, Keep Warm, Cooking/Steam, Cake, Yoghurt, Stored Favorite, Sushi Rice (Experimental), and 30-minute Express Rice (Experimental).
+* **Control & Presets**: Menu selector, cycle stop/cancel, and one-touch start buttons for Quick Rice, Standard Rice, Porridge, Keep Warm, Cooking/Steam, Cake, Yoghurt, Hotpot (custom 2h, 30m–4h adjustable, keep-warm off), Stored Favorite, Sushi Rice (Experimental), and 30-minute Express Rice (Experimental).
 * **Telemetry**: Real-time mode, cooking phase/stage, countdown timer, live bottom pan & top lid NTC temperatures (read directly from `result[11]` bytes 14–15 in all modes), pot interlock detection, auto keep-warm toggle, and stored favorite profile.
 * **Safety & Diagnostics**: Dedicated error text sensor (`Error Description`) for hardware fault events and MCU error codes, last lid button pressed, hardware/firmware revision info, runtime `Log Level` select (`DEBUG` / `VERBOSE`), and optional disabled-by-default `Raw Status` diagnostic sensor.
 * **Native API Actions / Services**: Call actions from Home Assistant automations or Developer Tools (`set_interaction`, `set_led_timeout`, `set_lid_warning_timeout`, `set_alarm_delay`, `send_raw_command`). See [Architecture Reference](documentation/esphome-architecture.md#41-home-assistant-native-api-services--actions) for parameters and syntax.

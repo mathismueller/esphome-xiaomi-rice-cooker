@@ -36,6 +36,7 @@ constexpr MenuEntry MENU_ENTRIES[] = {
     {"0104", "Sweet Rice", nullptr, nullptr},
     {"0105", "Sushi Rice (Experimental)", "Sushi Rice", profiles::SUSHI_RICE},
     {"0106", "Express Rice (Experimental)", "Express Rice", profiles::EXPRESS_RICE},
+    {"0107", "Hotpot", nullptr, profiles::HOTPOT},
 };
 
 const MenuEntry *find_menu_by_id(const std::string &id) {
@@ -111,6 +112,7 @@ void CookerButton::press_action() {
     case CookerButtonAction::START_YOGHURT: this->parent_->start_profile(load_profile(profiles::YOGHURT)); break;
     case CookerButtonAction::START_SUSHI_RICE: this->parent_->start_profile(load_profile(profiles::SUSHI_RICE)); break;
     case CookerButtonAction::START_EXPRESS_RICE: this->parent_->start_profile(load_profile(profiles::EXPRESS_RICE)); break;
+    case CookerButtonAction::START_HOTPOT: this->parent_->start_profile(load_profile(profiles::HOTPOT)); break;
   }
 }
 

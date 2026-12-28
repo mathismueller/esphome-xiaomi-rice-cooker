@@ -1,6 +1,6 @@
 [project]
 name = "esphome-xiaomi-rice-cooker"
-version = "0.2.1"
+version = "0.3.0"
 description = "Alternative local ESPHome firmware for the Xiaomi IH Rice Cooker (IHFB01CM)"
 readme = "README.md"
 license = "MIT"
