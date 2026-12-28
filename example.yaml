@@ -2,10 +2,10 @@ substitutions:
   name: "xiaomi-rice-cooker"
   friendly_name: "Xiaomi Rice Cooker"
   # Pin to a release tag (recommended) so both package and component stay in sync:
-  external_components_source: "github://mathismueller/esphome-xiaomi-rice-cooker@v0.3.0"
+  external_components_source: "github://mathismueller/esphome-xiaomi-rice-cooker@v0.3.1"
 
 packages:
-  rice_cooker: github://mathismueller/esphome-xiaomi-rice-cooker/packages/cooker.yaml@v0.3.0
+  rice_cooker: github://mathismueller/esphome-xiaomi-rice-cooker/packages/cooker.yaml@v0.3.1
 
 # Device-specific secrets & networking
 wifi:

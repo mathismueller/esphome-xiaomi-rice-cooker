@@ -122,7 +122,8 @@ classDiagram
 | **Control** | Start Sushi Rice (Experimental) | `button` | Sends `down set_start "<profile>"\r` | Starts 50-min Sushi Rice profile |
 | **Control** | Start Express Rice (Experimental) | `button` | Sends `down set_start "<profile>"\r` | Starts 30-min Express Rice profile |
 | **Control** | Start Hotpot | `button` | Sends `down set_start "<profile>"\r` | Starts custom 2h Hotpot profile (`0107`, 30m–4h adjustable, keep-warm off) |
-| **Control** | Start Favorite | `button` | Sends `down set_start "<favorite>"\r` | Starts the stored favorite program |
+| **Control** | Start Favorite | `button` | Sends `down set_start "<favorite>"\r` | Starts the stored favorite program (MCU slot 5) |
+| **Control / Config** | Set Selected as Favorite | `button` | Sends `down set_menu "<profile>"\r` | Saves currently selected extended profile (`>= 0x0100`) to MCU slot 5 |
 | **Control** | Mute Warnings | `button` | Sends `down set_func "nowarn"\r` | Suppresses recurring reminder beeps |
 | **Control / Diagnostic** | Refresh Status | `button` | Sends `down get_prop "all"\r` | Triggers immediate status refresh |
 | **Diagnostic** | Log Level | `select` | `select.logger` | Switches runtime logging level (`DEBUG` / `VERBOSE`, etc.) |
@@ -171,6 +172,7 @@ Entities are structured via native ESPHome/Home Assistant `entity_category` tags
    - Remaining Time, Mode, Stage, Menu, Favorite.
    - Temperature, Lid Temperature, Inner Pot Present, Auto Keep Warm, Program Duration, Delay Time, Error.
 3. **Configuration** (`entity_category: config`, grouped under Configuration card in HA):
+   - Set Selected as Favorite (`button.set_selected_as_favorite`).
    - Mute Warnings (`button.mute`). *(Note: `acknowledge` remains a deprecated no-op in `button.py` for YAML compatibility and is not included in `packages/cooker.yaml`.)*
 4. **Diagnostics & Debug** (`entity_category: diagnostic`, tucked under Diagnostic card in HA):
    - Last Button, Last Event, Error Description, Hardware Version, MCU Version, Refresh Status, Log Level, Raw Status (disabled by default).

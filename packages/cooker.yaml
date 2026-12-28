@@ -83,6 +83,9 @@ button:
       name: "Start Hotpot"
     start_favorite:
       name: "Start Favorite"
+    set_selected_as_favorite:
+      name: "Set Selected as Favorite"
+      entity_category: config
 
     # --- Secondary Controls & Configuration ---
     mute:

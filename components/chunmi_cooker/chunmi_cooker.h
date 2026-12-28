@@ -99,6 +99,7 @@ class ChunmiCooker : public PollingComponent, public uart::UARTDevice {
   void set_menu_profile(const std::string &profile);
   void select_menu_by_name(const std::string &name);
   void start_selected_menu();
+  void set_selected_as_favorite();
   void set_interaction(const std::string &settings, uint8_t led_sec, uint8_t lid_sec, uint8_t alarm_sec);
   void set_led_timeout(uint8_t sec);
   void set_lid_warning_timeout(uint8_t sec);
@@ -178,6 +179,7 @@ enum class CookerButtonAction : uint8_t {
   REFRESH,
   START_SELECTED_MENU,
   START_FAVORITE,
+  SET_SELECTED_AS_FAVORITE,
   START_STANDARD_RICE,
   START_QUICK_RICE,
   START_PORRIDGE,

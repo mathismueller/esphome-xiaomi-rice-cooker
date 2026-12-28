@@ -103,6 +103,7 @@ void CookerButton::press_action() {
     case CookerButtonAction::REFRESH: this->parent_->refresh(); break;
     case CookerButtonAction::START_SELECTED_MENU: this->parent_->start_selected_menu(); break;
     case CookerButtonAction::START_FAVORITE: this->parent_->start_favorite(); break;
+    case CookerButtonAction::SET_SELECTED_AS_FAVORITE: this->parent_->set_selected_as_favorite(); break;
     case CookerButtonAction::START_STANDARD_RICE: this->parent_->start_profile(load_profile(profiles::JINGZHU)); break;
     case CookerButtonAction::START_QUICK_RICE: this->parent_->start_profile(load_profile(profiles::KUAIZHU)); break;
     case CookerButtonAction::START_PORRIDGE: this->parent_->start_profile(load_profile(profiles::ZHUZHOU)); break;
@@ -198,6 +199,31 @@ void ChunmiCooker::start_selected_menu() {
   } else {
     this->start_profile(load_profile(profiles::KUAIZHU));
   }
+}
+
+void ChunmiCooker::set_selected_as_favorite() {
+  std::string current_menu;
+  if (this->menu_select_ != nullptr && this->menu_select_->has_state()) {
+    current_menu = this->menu_select_->current_option();
+  } else if (this->menu_text_sensor_ != nullptr && !this->menu_text_sensor_->state.empty()) {
+    current_menu = this->menu_text_sensor_->state;
+  }
+  const MenuEntry *entry = find_menu_by_name(current_menu);
+  if (entry == nullptr || entry->profile == nullptr) {
+    ESP_LOGW(TAG, "Cannot set favorite: unknown or unsupported menu '%s'", current_menu.c_str());
+    return;
+  }
+  // MCU disassembly (0x6eae..0x6eb4): only profile IDs >= 0x0100 are persisted into slot 5 (0x100001c2 / flash 0xf3000).
+  int menu_id = (strlen(entry->id) == 4 && is_hex_pair(entry->id) && is_hex_pair(entry->id + 2))
+                    ? ((parse_hex_byte(entry->id) << 8) | parse_hex_byte(entry->id + 2))
+                    : 0;
+  if (menu_id < 0x0100) {
+    ESP_LOGW(TAG, "Cannot set '%s' (%s) as favorite: MCU slot 5 only accepts extended profiles >= 0x0100",
+             entry->name, entry->id);
+    return;
+  }
+  ESP_LOGI(TAG, "Saving '%s' (%s) to MCU favorite slot 5 via set_menu", entry->name, entry->id);
+  this->set_menu_profile(load_profile(entry->profile));
 }
 
 void ChunmiCooker::set_interaction(const std::string &settings, uint8_t led_sec, uint8_t lid_sec, uint8_t alarm_sec) {

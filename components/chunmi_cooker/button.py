@@ -23,6 +23,7 @@ CONF_START_EXPRESS_RICE = "start_express_rice"
 CONF_START_HOTPOT = "start_hotpot"
 CONF_START_SELECTED_MENU = "start_selected_menu"
 CONF_START_FAVORITE = "start_favorite"
+CONF_SET_SELECTED_AS_FAVORITE = "set_selected_as_favorite"
 
 BUTTON_ACTIONS = {
     CONF_CANCEL: (CookerButtonAction.CANCEL, "mdi:cancel"),
@@ -41,6 +42,7 @@ BUTTON_ACTIONS = {
     CONF_START_EXPRESS_RICE: (CookerButtonAction.START_EXPRESS_RICE, "mdi:flash-outline"),
     CONF_START_HOTPOT: (CookerButtonAction.START_HOTPOT, "mdi:pot-mix"),
     CONF_START_FAVORITE: (CookerButtonAction.START_FAVORITE, "mdi:star-play"),
+    CONF_SET_SELECTED_AS_FAVORITE: (CookerButtonAction.SET_SELECTED_AS_FAVORITE, "mdi:star-plus"),
 }
 
 CONFIG_SCHEMA = cv.Schema(
