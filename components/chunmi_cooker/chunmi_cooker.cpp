@@ -1,3 +1,7 @@
+#include <cctype>
+#include <cstdlib>
+#include <cstring>
+
 #include "chunmi_cooker.h"
 #include "esphome/core/log.h"
 #include "esphome/core/helpers.h"
@@ -63,6 +67,28 @@ static std::string load_profile(const char *profile_p) {
 #endif
 }
 
+static bool is_hex_pair(const char *p) {
+  return std::isxdigit(static_cast<unsigned char>(p[0])) &&
+         std::isxdigit(static_cast<unsigned char>(p[1]));
+}
+
+static int parse_hex_byte(const char *p) {
+  char hex[3] = {p[0], p[1], '\0'};
+  return static_cast<int>(strtol(hex, nullptr, 16));
+}
+
+static bool is_decimal_code(const std::string &s) {
+  if (s.empty() || s.length() > 3) {
+    return false;
+  }
+  for (char c : s) {
+    if (!std::isdigit(static_cast<unsigned char>(c))) {
+      return false;
+    }
+  }
+  return true;
+}
+
 }  // namespace
 
 void CookerButton::press_action() {
@@ -111,11 +137,10 @@ void ChunmiCooker::cancel() {
 }
 
 void ChunmiCooker::acknowledge() {
-  ESP_LOGI(TAG, "Executing Acknowledge Warning: down set_func \"ack\"");
+  ESP_LOGW(TAG, "Acknowledge skipped: down set_func \"ack\" does not exist in LPC11xx MCU firmware");
   if (this->last_button_text_sensor_ != nullptr) {
-    this->last_button_text_sensor_->publish_state("Acknowledge");
+    this->last_button_text_sensor_->publish_state("Acknowledge (Unsupported)");
   }
-  this->queue_command("down set_func \"ack\"\r");
 }
 
 void ChunmiCooker::mute() {
@@ -174,26 +199,55 @@ void ChunmiCooker::start_selected_menu() {
 }
 
 void ChunmiCooker::set_interaction(const std::string &settings, uint8_t led_sec, uint8_t lid_sec, uint8_t alarm_sec) {
-  char cmd[128];
-  snprintf(cmd, sizeof(cmd), "down set_interaction \"%s\" \"%x\" \"%x\" \"%x\"\r",
-           settings.c_str(), led_sec, lid_sec, alarm_sec);
+  // MCU parser (0x526a, 0x54e8..0x5588) expects comma-separated hex inside one quoted string:
+  //   down set_interaction "<flags>,<led_hex>,<lid_hex>,<alarm_hex>"\r
+  // flags bits: 0x01 = LED timeout enable, 0x02 = lid open warning enable, 0x04 = alarm/beeper enable.
+  uint8_t flags = this->current_interaction_flags_;
+  if (settings.length() == 1 || settings.length() == 2) {
+    bool ok = true;
+    for (char c : settings) {
+      if (!std::isxdigit(static_cast<unsigned char>(c))) {
+        ok = false;
+        break;
+      }
+    }
+    if (ok) {
+      flags = static_cast<uint8_t>(strtol(settings.c_str(), nullptr, 16) & 0x07);
+    }
+  } else if (settings.length() >= 4 && is_hex_pair(settings.c_str())) {
+    // Allow callers passing a 4-hex-char result[7] mask (e.g. "060f"): extract bits 1, 3, 4.
+    int b0 = parse_hex_byte(settings.c_str());
+    flags = static_cast<uint8_t>(((b0 & 0x02) ? 0x01 : 0) | ((b0 & 0x08) ? 0x02 : 0) | ((b0 & 0x10) ? 0x04 : 0));
+  }
+  this->current_interaction_flags_ = flags;
+  this->current_led_sec_ = led_sec;
+  this->current_lid_sec_ = lid_sec;
+  this->current_alarm_sec_ = alarm_sec;
+
+  char cmd[64];
+  snprintf(cmd, sizeof(cmd), "down set_interaction \"%x,%x,%x,%x\"\r",
+           flags, led_sec, lid_sec, alarm_sec);
   ESP_LOGI(TAG, "Setting interaction: %s", cmd);
   this->queue_command(cmd);
+  this->queue_command("down get_prop \"all\"\r");
 }
 
 void ChunmiCooker::set_led_timeout(uint8_t sec) {
-  this->current_led_sec_ = sec;
-  this->set_interaction(this->current_settings_, sec, this->current_lid_sec_, this->current_alarm_sec_);
+  char flags_hex[4];
+  snprintf(flags_hex, sizeof(flags_hex), "%x", this->current_interaction_flags_);
+  this->set_interaction(flags_hex, sec, this->current_lid_sec_, this->current_alarm_sec_);
 }
 
 void ChunmiCooker::set_lid_warning_timeout(uint8_t sec) {
-  this->current_lid_sec_ = sec;
-  this->set_interaction(this->current_settings_, this->current_led_sec_, sec, this->current_alarm_sec_);
+  char flags_hex[4];
+  snprintf(flags_hex, sizeof(flags_hex), "%x", this->current_interaction_flags_);
+  this->set_interaction(flags_hex, this->current_led_sec_, sec, this->current_alarm_sec_);
 }
 
 void ChunmiCooker::set_alarm_delay(uint8_t sec) {
-  this->current_alarm_sec_ = sec;
-  this->set_interaction(this->current_settings_, this->current_led_sec_, this->current_lid_sec_, sec);
+  char flags_hex[4];
+  snprintf(flags_hex, sizeof(flags_hex), "%x", this->current_interaction_flags_);
+  this->set_interaction(flags_hex, this->current_led_sec_, this->current_lid_sec_, sec);
 }
 
 void ChunmiCooker::start_favorite() {
@@ -257,6 +311,7 @@ void ChunmiCooker::setup() {
 void ChunmiCooker::dump_config() {
   ESP_LOGCONFIG(TAG, "Chunmi Cooker Component:");
   LOG_SENSOR("  ", "Temperature Sensor:", this->temperature_sensor_);
+  LOG_SENSOR("  ", "Lid Temperature Sensor:", this->lid_temperature_sensor_);
   LOG_SENSOR("  ", "Remaining Time Sensor:", this->remaining_time_sensor_);
   LOG_SENSOR("  ", "Duration Sensor:", this->duration_sensor_);
   LOG_SENSOR("  ", "Delay Time Sensor:", this->delay_time_sensor_);
@@ -276,23 +331,17 @@ void ChunmiCooker::dump_config() {
 }
 
 void ChunmiCooker::update() {
+  // result[11] bytes 14 & 15 carry live bottom pan and top lid NTC temperatures in all modes,
+  // so get_temp_history no longer needs to be polled periodically during cooking.
   this->queue_command("down get_prop \"all\"\r");
-  if (this->is_running_) {
-    this->temp_history_counter_++;
-    // Temperature history is recorded by the MCU every 10-15s.
-    // Poll every 12-15s (every 4th cycle when update_interval is 3s) to prevent UART flooding.
-    if (this->temp_history_counter_ >= 4) {
-      this->temp_history_counter_ = 0;
-      this->queue_command("down get_temp_history\r");
-    }
-  } else {
-    this->temp_history_counter_ = 4; // Ready to poll immediately on first running cycle
-  }
 }
 
 void ChunmiCooker::loop() {
-  while (this->available()) {
+  // Cap UART bytes processed per loop() iteration so Wi-Fi/OTA/watchdog stay responsive.
+  size_t processed = 0;
+  while (this->available() && processed < 128) {
     char c = this->read();
+    processed++;
     if (c == '\r' || c == '\n') {
       if (!this->rx_buffer_.empty()) {
         this->handle_line_(this->rx_buffer_);
@@ -302,7 +351,7 @@ void ChunmiCooker::loop() {
       if (this->rx_buffer_.length() < 1024) {
         this->rx_buffer_.push_back(c);
       } else {
-        ESP_LOGW(TAG, "UART RX buffer overflow, discarding: %s", this->rx_buffer_.c_str());
+        ESP_LOGW(TAG, "UART RX buffer overflow, discarding %zu bytes", this->rx_buffer_.length());
         this->rx_buffer_.clear();
       }
     }
@@ -365,7 +414,7 @@ void ChunmiCooker::handle_line_(const std::string &line) {
       if (val.length() >= 2 && val.length() % 2 == 0) {
         bool is_hex = true;
         for (char c : val) {
-          if (!isxdigit(c)) { is_hex = false; break; }
+          if (!std::isxdigit(static_cast<unsigned char>(c))) { is_hex = false; break; }
         }
         if (is_hex && val.length() > 2) {
           // Temperature history hex stream:
@@ -438,23 +487,35 @@ void ChunmiCooker::handle_line_(const std::string &line) {
   }
 }
 
-static std::string decode_stage_name(const std::string &stage_hex) {
-  if (stage_hex == "null" || stage_hex.empty()) {
+static std::string decode_stage_name(const std::string &stage_str, const std::string &menu_hex) {
+  if (stage_str == "null" || stage_str.empty()) {
     return "Idle";
   }
-  if (stage_hex.length() >= 2) {
-    char hex_byte[3] = {stage_hex[0], stage_hex[1], '\0'};
-    int stage_id = strtol(hex_byte, nullptr, 16);
+  if (stage_str == "precook") {
+    return "Delayed Start";
+  }
+  if (stage_str == "cooktime") {
+    return "Setting Cook Time";
+  }
+  if (stage_str == "clocktime") {
+    return "Setting Clock";
+  }
+  if (is_decimal_code(stage_str)) {
+    return "Error";
+  }
+  if (stage_str.length() >= 2 && is_hex_pair(stage_str.c_str())) {
+    int stage_id = parse_hex_byte(stage_str.c_str());
+    bool is_rice = (menu_hex == "0001" || menu_hex == "0002" || menu_hex == "0105" || menu_hex == "0106");
     switch (stage_id) {
       case 0x00: return "Preheating";
-      case 0x01: return "Water Absorption";
+      case 0x01: return is_rice ? "Water Absorption" : "Heating";
       case 0x02:
       case 0x05:
       case 0x07: return "Boiling";
-      case 0x03: return "Gelatinization";
-      case 0x04: return "Braising";
-      case 0x08: return "Flavor Development";
-      case 0x0a: return "High-Temp Gelatinization";
+      case 0x03: return is_rice ? "Gelatinization" : "Heating / Cooking";
+      case 0x04: return is_rice ? "Braising" : "Simmering";
+      case 0x08: return is_rice ? "Flavor Development" : "Holding";
+      case 0x0a: return is_rice ? "High-Temp Gelatinization" : "High Heat";
       case 0x10:
       case 0x11:
       case 0x12: return "Finished";
@@ -481,40 +542,26 @@ void ChunmiCooker::parse_json_result_(const std::string &json_str) {
     }
 
   // Index 0: Operation Mode (func)
+  // Disassembly (0x49d2..0x4a9e): MCU emits waiting, running, precook, autokeepwarm, set01, set02, set03.
+  // It never emits "error" here; errors come from decimal result[2] (0x1000036c != 0) or event * lines.
   const char *func_str = result[0];
+  std::string cur_mode = func_str ? func_str : "null";
   if (func_str != nullptr) {
-    std::string mode = func_str;
-    this->is_running_ = (mode == "running");
+    this->is_running_ = (cur_mode == "running");
     if (this->mode_text_sensor_ != nullptr &&
-        (!this->mode_text_sensor_->has_state() || this->mode_text_sensor_->state != mode)) {
-      this->mode_text_sensor_->publish_state(mode);
+        (!this->mode_text_sensor_->has_state() || this->mode_text_sensor_->state != cur_mode)) {
+      this->mode_text_sensor_->publish_state(cur_mode);
     }
-    bool is_err = (mode == "error");
-    if (this->error_binary_sensor_ != nullptr &&
-        (!this->error_binary_sensor_->has_state() || this->error_binary_sensor_->state != is_err)) {
-      this->error_binary_sensor_->publish_state(is_err);
-    }
-    if (this->error_text_sensor_ != nullptr) {
-      if (is_err) {
-        if (!this->error_text_sensor_->has_state() || this->error_text_sensor_->state == "None") {
-          this->error_text_sensor_->publish_state("MCU Error");
-        }
-      } else {
-        if (this->error_text_sensor_->has_state() && this->error_text_sensor_->state != "None") {
-          this->error_text_sensor_->publish_state("None");
-        }
-      }
-    }
-    if (mode != "error" && this->pot_present_binary_sensor_ != nullptr &&
-        (!this->pot_present_binary_sensor_->has_state() || !this->pot_present_binary_sensor_->state)) {
-      this->pot_present_binary_sensor_->publish_state(true);
+    if (cur_mode == "waiting" && cur_mode != this->last_mode_ && this->has_fault_event_) {
+      this->has_fault_event_ = false;
     }
   }
 
   // Index 1: Menu profile ID
   const char *menu_str = result[1];
+  std::string menu_hex = menu_str ? menu_str : "";
   if (menu_str != nullptr) {
-    std::string menu_name = decode_menu_name(menu_str);
+    std::string menu_name = decode_menu_name(menu_hex);
     if (this->menu_text_sensor_ != nullptr &&
         (!this->menu_text_sensor_->has_state() || this->menu_text_sensor_->state != menu_name)) {
       this->menu_text_sensor_->publish_state(menu_name);
@@ -526,20 +573,69 @@ void ChunmiCooker::parse_json_result_(const std::string &json_str) {
     }
   }
 
-  // Index 2: Cooking Stage
+  // Index 2: Cooking Stage (or decimal fault code when 0x1000036c != 0)
   const char *stage_str = result[2];
-  if (stage_str != nullptr && this->stage_text_sensor_ != nullptr) {
-    std::string stage_name = decode_stage_name(stage_str);
-    if (!this->stage_text_sensor_->has_state() || this->stage_text_sensor_->state != stage_name) {
-      this->stage_text_sensor_->publish_state(stage_name);
+  std::string cur_stage = "null";
+  bool is_stage_err = false;
+  if (stage_str != nullptr) {
+    std::string s = stage_str;
+    is_stage_err = is_decimal_code(s);
+    cur_stage = decode_stage_name(s, menu_hex);
+    if (this->stage_text_sensor_ != nullptr &&
+        (!this->stage_text_sensor_->has_state() || this->stage_text_sensor_->state != cur_stage)) {
+      this->stage_text_sensor_->publish_state(cur_stage);
+    }
+    bool is_err = is_stage_err || this->has_fault_event_;
+    if (this->error_binary_sensor_ != nullptr &&
+        (!this->error_binary_sensor_->has_state() || this->error_binary_sensor_->state != is_err)) {
+      this->error_binary_sensor_->publish_state(is_err);
+    }
+    if (this->error_text_sensor_ != nullptr) {
+      if (is_stage_err) {
+        std::string err_desc = "MCU Error Code " + s;
+        if (!this->error_text_sensor_->has_state() || this->error_text_sensor_->state != err_desc) {
+          this->error_text_sensor_->publish_state(err_desc);
+        }
+      } else if (!this->has_fault_event_ &&
+                 this->error_text_sensor_->has_state() && this->error_text_sensor_->state != "None") {
+        this->error_text_sensor_->publish_state("None");
+      }
+    }
+    if (!is_err && this->pot_present_binary_sensor_ != nullptr &&
+        (!this->pot_present_binary_sensor_->has_state() || !this->pot_present_binary_sensor_->state)) {
+      this->pot_present_binary_sensor_->publish_state(true);
     }
   }
 
-  // Index 3: Temperature (ambient in °C when idle e.g. "22")
+  // Index 11: Custom block (32 hex chars / 16 bytes).
+  // Disassembly (0x4f16..0x4f2e): byte 14 ([28..29]) is live bottom pan NTC (°C, 0x100003c8),
+  // byte 15 ([30..31]) is live top lid NTC (°C, 0x100003ca) in ALL modes.
+  bool got_live_bottom_temp = false;
+  if (result.size() > 11) {
+    const char *custom_str = result[11];
+    if (custom_str != nullptr && strlen(custom_str) == 32 &&
+        is_hex_pair(custom_str + 28) && is_hex_pair(custom_str + 30)) {
+      int bottom_c = parse_hex_byte(custom_str + 28);
+      int lid_c = parse_hex_byte(custom_str + 30);
+      if (bottom_c >= 0 && bottom_c <= 220) {
+        got_live_bottom_temp = true;
+        if (this->temperature_sensor_ != nullptr &&
+            (!this->temperature_sensor_->has_state() || this->temperature_sensor_->state != bottom_c)) {
+          this->temperature_sensor_->publish_state(bottom_c);
+        }
+      }
+      if (lid_c >= 0 && lid_c <= 220 && this->lid_temperature_sensor_ != nullptr &&
+          (!this->lid_temperature_sensor_->has_state() || this->lid_temperature_sensor_->state != lid_c)) {
+        this->lid_temperature_sensor_->publish_state(lid_c);
+      }
+    }
+  }
+
+  // Index 3: Fallback ambient temperature in °C when idle (decimal string) if result[11] unavailable
   const char *temp_str = result[3];
-  if (temp_str != nullptr && this->temperature_sensor_ != nullptr) {
+  if (!got_live_bottom_temp && temp_str != nullptr && this->temperature_sensor_ != nullptr) {
     std::string t_str = temp_str;
-    if (t_str.length() <= 3 && isdigit(t_str[0])) {
+    if (is_decimal_code(t_str)) {
       float temp_val = strtof(t_str.c_str(), nullptr);
       if (!this->temperature_sensor_->has_state() || this->temperature_sensor_->state != temp_val) {
         this->temperature_sensor_->publish_state(temp_val);
@@ -577,14 +673,15 @@ void ChunmiCooker::parse_json_result_(const std::string &json_str) {
     }
   }
 
-  // Index 7: Settings bitmask (e.g. "0607")
+  // Index 7: Settings bitmask (e.g. "060f")
   if (result.size() > 7) {
     const char *setting_str = result[7];
-    if (setting_str != nullptr && strlen(setting_str) >= 2) {
+    if (setting_str != nullptr && strlen(setting_str) >= 2 && is_hex_pair(setting_str)) {
       this->current_settings_ = setting_str;
-      char b0_hex[3] = {setting_str[0], setting_str[1], '\0'};
-      int b0 = strtol(b0_hex, nullptr, 16);
+      int b0 = parse_hex_byte(setting_str);
       bool akw = (b0 & 0x04) != 0;
+      this->current_interaction_flags_ = static_cast<uint8_t>(
+          ((b0 & 0x02) ? 0x01 : 0) | ((b0 & 0x08) ? 0x02 : 0) | ((b0 & 0x10) ? 0x04 : 0));
       if (this->auto_keep_warm_binary_sensor_ != nullptr &&
           (!this->auto_keep_warm_binary_sensor_->has_state() || this->auto_keep_warm_binary_sensor_->state != akw)) {
         this->auto_keep_warm_binary_sensor_->publish_state(akw);
@@ -595,13 +692,11 @@ void ChunmiCooker::parse_json_result_(const std::string &json_str) {
   // Index 8: Delay / Interaction Timeouts (e.g. "050415")
   if (result.size() > 8) {
     const char *delay_str = result[8];
-    if (delay_str != nullptr && strlen(delay_str) >= 6) {
-      char led_hex[3] = {delay_str[0], delay_str[1], '\0'};
-      char lid_hex[3] = {delay_str[2], delay_str[3], '\0'};
-      char alarm_hex[3] = {delay_str[4], delay_str[5], '\0'};
-      this->current_led_sec_ = strtol(led_hex, nullptr, 16);
-      this->current_lid_sec_ = strtol(lid_hex, nullptr, 16);
-      this->current_alarm_sec_ = strtol(alarm_hex, nullptr, 16);
+    if (delay_str != nullptr && strlen(delay_str) >= 6 &&
+        is_hex_pair(delay_str) && is_hex_pair(delay_str + 2) && is_hex_pair(delay_str + 4)) {
+      this->current_led_sec_ = static_cast<uint8_t>(parse_hex_byte(delay_str));
+      this->current_lid_sec_ = static_cast<uint8_t>(parse_hex_byte(delay_str + 2));
+      this->current_alarm_sec_ = static_cast<uint8_t>(parse_hex_byte(delay_str + 4));
     }
   }
 
@@ -644,8 +739,6 @@ void ChunmiCooker::parse_json_result_(const std::string &json_str) {
   }
 
   // Log only when core state transitions occur:
-  std::string cur_mode = func_str ? func_str : "null";
-  std::string cur_stage = stage_str ? decode_stage_name(stage_str) : "null";
   float cur_remaining = t_func_str ? strtof(t_func_str, nullptr) : -1.0f;
 
   if (cur_mode != this->last_mode_ || cur_stage != this->last_stage_ || cur_remaining != this->last_remaining_) {
@@ -728,6 +821,7 @@ void ChunmiCooker::handle_event_(const std::string &event_str) {
              event_str.find("protection") != std::string::npos ||
              event_str.find("wirebroken") != std::string::npos) {
     ESP_LOGE(TAG, "Hardware fault event: %s", event_str.c_str());
+    this->has_fault_event_ = true;
     if (this->error_binary_sensor_ != nullptr) {
       this->error_binary_sensor_->publish_state(true);
     }
@@ -809,5 +903,49 @@ void ChunmiCooker::handle_props_(const std::string &props_str) {
   }
 }
 
+static bool is_hex_pair(const char *p) {
+  return std::isxdigit(static_cast<unsigned char>(p[0])) &&
+         std::isxdigit(static_cast<unsigned char>(p[1]));
+}
+
+static int parse_hex_byte(const char *p) {
+  char hex[3] = {p[0], p[1], '\0'};
+  return static_cast<int>(strtol(hex, nullptr, 16));
+}
+
+static bool is_decimal_code(const std::string &s) {
+  if (s.empty() || s.length() > 3) {
+    return false;
+  }
+  for (char c : s) {
+    if (!std::isdigit(static_cast<unsigned char>(c))) {
+      return false;
+    }
+  }
+  return true;
+}
+
 }  // namespace chunmi_cooker
+static bool is_hex_pair(const char *p) {
+  return std::isxdigit(static_cast<unsigned char>(p[0])) &&
+         std::isxdigit(static_cast<unsigned char>(p[1]));
+}
+
+static int parse_hex_byte(const char *p) {
+  char hex[3] = {p[0], p[1], '\0'};
+  return static_cast<int>(strtol(hex, nullptr, 16));
+}
+
+static bool is_decimal_code(const std::string &s) {
+  if (s.empty() || s.length() > 3) {
+    return false;
+  }
+  for (char c : s) {
+    if (!std::isdigit(static_cast<unsigned char>(c))) {
+      return false;
+    }
+  }
+  return true;
+}
+
 }  // namespace esphome

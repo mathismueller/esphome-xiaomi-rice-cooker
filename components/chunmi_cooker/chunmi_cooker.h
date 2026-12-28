@@ -62,6 +62,7 @@ class ChunmiCooker : public PollingComponent, public uart::UARTDevice {
 
   // Sensor Setters
   void set_temperature_sensor(sensor::Sensor *s) { this->temperature_sensor_ = s; }
+  void set_lid_temperature_sensor(sensor::Sensor *s) { this->lid_temperature_sensor_ = s; }
   void set_remaining_time_sensor(sensor::Sensor *s) { this->remaining_time_sensor_ = s; }
   void set_duration_sensor(sensor::Sensor *s) { this->duration_sensor_ = s; }
   void set_delay_time_sensor(sensor::Sensor *s) { this->delay_time_sensor_ = s; }
@@ -115,13 +116,14 @@ class ChunmiCooker : public PollingComponent, public uart::UARTDevice {
   std::queue<std::string> command_queue_;
   bool handshake_done_{false};
   bool is_running_{false};
-  uint8_t temp_history_counter_{4};
+  bool has_fault_event_{false};
   std::string last_mode_;
   std::string last_stage_;
   float last_remaining_{-1.0f};
 
   // Interaction & Settings tracking
-  std::string current_settings_{"0607"};
+  std::string current_settings_{"060f"};
+  uint8_t current_interaction_flags_{0x01};
   uint8_t current_led_sec_{5};
   uint8_t current_lid_sec_{4};
   uint8_t current_alarm_sec_{21};
@@ -129,6 +131,7 @@ class ChunmiCooker : public PollingComponent, public uart::UARTDevice {
 
   // Sensors
   sensor::Sensor *temperature_sensor_{nullptr};
+  sensor::Sensor *lid_temperature_sensor_{nullptr};
   sensor::Sensor *remaining_time_sensor_{nullptr};
   sensor::Sensor *duration_sensor_{nullptr};
   sensor::Sensor *delay_time_sensor_{nullptr};

@@ -14,11 +14,18 @@ from . import ChunmiCooker, CONF_CHUNMI_COOKER_ID
 
 CONF_REMAINING_TIME = "remaining_time"
 CONF_DELAY_TIME = "delay_time"
+CONF_LID_TEMPERATURE = "lid_temperature"
 
 CONFIG_SCHEMA = cv.Schema(
     {
         cv.GenerateID(CONF_CHUNMI_COOKER_ID): cv.use_id(ChunmiCooker),
         cv.Optional(CONF_TEMPERATURE): sensor.sensor_schema(
+            unit_of_measurement=UNIT_CELSIUS,
+            accuracy_decimals=0,
+            device_class=DEVICE_CLASS_TEMPERATURE,
+            state_class=STATE_CLASS_MEASUREMENT,
+        ),
+        cv.Optional(CONF_LID_TEMPERATURE): sensor.sensor_schema(
             unit_of_measurement=UNIT_CELSIUS,
             accuracy_decimals=0,
             device_class=DEVICE_CLASS_TEMPERATURE,
@@ -51,6 +58,9 @@ async def to_code(config):
     if CONF_TEMPERATURE in config:
         sens = await sensor.new_sensor(config[CONF_TEMPERATURE])
         cg.add(hub.set_temperature_sensor(sens))
+    if CONF_LID_TEMPERATURE in config:
+        sens = await sensor.new_sensor(config[CONF_LID_TEMPERATURE])
+        cg.add(hub.set_lid_temperature_sensor(sens))
     if CONF_REMAINING_TIME in config:
         sens = await sensor.new_sensor(config[CONF_REMAINING_TIME])
         cg.add(hub.set_remaining_time_sensor(sens))
