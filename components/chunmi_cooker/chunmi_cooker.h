@@ -99,6 +99,7 @@ class ChunmiCooker : public PollingComponent, public uart::UARTDevice {
   void set_menu_profile(const std::string &profile);
   void select_menu_by_name(const std::string &name);
   void start_selected_menu();
+  void start_with_duration(const std::string &menu, uint16_t minutes);
   void set_selected_as_favorite();
   void set_interaction(const std::string &settings, uint8_t led_sec, uint8_t lid_sec, uint8_t alarm_sec);
   void set_led_timeout(uint8_t sec);

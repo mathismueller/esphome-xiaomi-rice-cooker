@@ -135,6 +135,7 @@ The ESPHome node exposes native services directly callable from Home Assistant a
 
 | Service / Action | Parameters | Description |
 | :--- | :--- | :--- |
+| `start_with_duration` | `menu` (str), `minutes` (int) | Starts an adjustable profile (by name or hex ID, e.g. `"Hotpot"` / `"0107"`) with custom duration clamped to `[min, max]` and recomputed CRC-16 |
 | `set_interaction` | `settings` (str), `led_sec` (int), `lid_sec` (int), `alarm_sec` (int) | Configures interaction flags (`0x01` LED timeout, `0x02` lid warning, `0x04` alarm/beeper), LED timeout, lid alarm, and buzzer delay using `down set_interaction "<flags>,<led>,<lid>,<alarm>"\r` (also accepts legacy 4-hex `result[7]` masks) |
 | `set_led_timeout` | `seconds` (int) | Configures LED timeout delay in seconds while preserving other interaction settings |
 | `set_lid_warning_timeout` | `seconds` (int) | Configures lid open alarm threshold in seconds |
@@ -157,7 +158,13 @@ data:
   lid_sec: 10
   alarm_sec: 30
 
-# Example 3: Send diagnostic raw ASCII command
+# Example 3: Start Hotpot for 90 minutes (clamped to 30-240 min)
+action: esphome.xiaomi_rice_cooker_start_with_duration
+data:
+  menu: "Hotpot"
+  minutes: 90
+
+# Example 4: Send diagnostic raw ASCII command
 action: esphome.xiaomi_rice_cooker_send_raw_command
 data:
   command: "down get_prop \"all\""

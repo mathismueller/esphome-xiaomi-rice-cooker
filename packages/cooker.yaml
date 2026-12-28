@@ -195,6 +195,14 @@ api:
       then:
         - lambda: |-
             id(my_cooker).send_raw_command(command);
+    - action: start_with_duration
+      variables:
+        menu: string
+        minutes: int
+      then:
+        - lambda: |-
+            int clamped = minutes < 0 ? 0 : (minutes > 1440 ? 1440 : minutes);
+            id(my_cooker).start_with_duration(menu, static_cast<uint16_t>(clamped));
 
 wifi:
   on_connect:

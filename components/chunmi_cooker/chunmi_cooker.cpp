@@ -57,6 +57,70 @@ const MenuEntry *find_menu_by_name(const std::string &name) {
   return nullptr;
 }
 
+static uint16_t crc16_ccitt_zero(const uint8_t *data, size_t len) {
+  uint16_t crc = 0x0000;
+  for (size_t i = 0; i < len; i++) {
+    crc ^= static_cast<uint16_t>(data[i]) << 8;
+    for (int bit = 0; bit < 8; bit++) {
+      if (crc & 0x8000) {
+        crc = static_cast<uint16_t>((crc << 1) ^ 0x1021);
+      } else {
+        crc = static_cast<uint16_t>(crc << 1);
+      }
+    }
+  }
+  return crc;
+}
+
+static int hex_nibble(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  return -1;
+}
+
+static bool patch_profile_duration(std::string &profile, uint16_t minutes, uint16_t &applied_minutes) {
+  // Expected 242 hex chars (121 bytes): bytes 3..4 = HH:MM nominal, 5..6 = max, 7..8 = min, 119..120 = CRC-16 BE.
+  if (profile.length() != 242) {
+    return false;
+  }
+  uint8_t raw[121];
+  for (size_t i = 0; i < 121; i++) {
+    int hi = hex_nibble(profile[i * 2]);
+    int lo = hex_nibble(profile[i * 2 + 1]);
+    if (hi < 0 || lo < 0) {
+      return false;
+    }
+    raw[i] = static_cast<uint8_t>((hi << 4) | lo);
+  }
+
+  uint16_t min_dur = static_cast<uint16_t>(raw[7]) * 60 + raw[8];
+  uint16_t max_dur = static_cast<uint16_t>(raw[5]) * 60 + raw[6];
+  if (max_dur == 0) {
+    // Fixed-duration profile: cannot safely override duration.
+    applied_minutes = static_cast<uint16_t>(raw[3]) * 60 + raw[4];
+    return false;
+  }
+  uint16_t clamped = minutes;
+  if (clamped < min_dur) clamped = min_dur;
+  if (clamped > max_dur) clamped = max_dur;
+  if (clamped > 23 * 60 + 59) clamped = 23 * 60 + 59;
+
+  raw[3] = static_cast<uint8_t>(clamped / 60);
+  raw[4] = static_cast<uint8_t>(clamped % 60);
+  uint16_t crc = crc16_ccitt_zero(raw, 119);
+  raw[119] = static_cast<uint8_t>((crc >> 8) & 0xFF);
+  raw[120] = static_cast<uint8_t>(crc & 0xFF);
+
+  static const char HEX_CHARS[] = "0123456789ABCDEF";
+  for (size_t i = 0; i < 121; i++) {
+    profile[i * 2] = HEX_CHARS[(raw[i] >> 4) & 0x0F];
+    profile[i * 2 + 1] = HEX_CHARS[raw[i] & 0x0F];
+  }
+  applied_minutes = clamped;
+  return true;
+}
+
 static std::string load_profile(const char *profile_p) {
 #ifdef USE_ESP8266
   size_t len = strlen_P(profile_p);
@@ -199,6 +263,30 @@ void ChunmiCooker::start_selected_menu() {
   } else {
     this->start_profile(load_profile(profiles::KUAIZHU));
   }
+}
+
+void ChunmiCooker::start_with_duration(const std::string &menu, uint16_t minutes) {
+  const MenuEntry *entry = find_menu_by_name(menu);
+  if (entry == nullptr) {
+    entry = find_menu_by_id(menu);
+  }
+  if (entry == nullptr || entry->profile == nullptr) {
+    ESP_LOGW(TAG, "Cannot start_with_duration: unknown or unsupported menu '%s'", menu.c_str());
+    return;
+  }
+  std::string profile = load_profile(entry->profile);
+  uint16_t applied_minutes = 0;
+  if (!patch_profile_duration(profile, minutes, applied_minutes)) {
+    ESP_LOGW(TAG, "Menu '%s' (%s) has fixed duration (%u min); starting with default duration",
+             entry->name, entry->id, applied_minutes);
+  } else if (applied_minutes != minutes) {
+    ESP_LOGW(TAG, "Requested %u min for '%s' clamped to allowed range: %u min",
+             minutes, entry->name, applied_minutes);
+  } else {
+    ESP_LOGI(TAG, "Starting '%s' (%s) with custom duration: %u min",
+             entry->name, entry->id, applied_minutes);
+  }
+  this->start_profile(profile);
 }
 
 void ChunmiCooker::set_selected_as_favorite() {
