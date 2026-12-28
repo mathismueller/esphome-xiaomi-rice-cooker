@@ -31,7 +31,7 @@ flowchart TD
 
 ### 1.1 Summary of Accepted Custom Profiles
 1. **Length Constraint**: The payload **must be strictly 242 hexadecimal characters** (121 bytes). Profiles of length 228 (used in older pressure cooker models) are rejected with error code 7.
-2. **Checksum Constraint**: The final 2 bytes must match the big-endian **CRC-16/CCITT-FALSE** computed across the first 119 bytes.
+2. **Checksum Constraint**: The final 2 bytes must match the big-endian **CRC-16/CCITT (poly `0x1021`, init `0x0000`)** computed across the first 119 bytes (`bl 0x4fc0`).
 3. **Menu ID Rules**:
    - `0x0001` - `0x0004`: Hardcoded built-in programs (Standard Rice, Quick Rice, Porridge, Keep Warm).
    - `0x0005` - `0x00FF`: **Reserved by MCU logic**. The MCU performs `cmp r0, #255; bls error`, rejecting any ID in this range.
@@ -60,9 +60,9 @@ flowchart TD
 | 0x1A   | 14 B   | Stage 2: Water Absorption                              |
 | 0x28   | 14 B   | Stage 3: Rolling Boil                                  |
 | 0x36   | 14 B   | Stage 4: High-Temp Gelatinization (Dynamic Boil-off)   |
-| 0x44   | 47 B   | Stage 5: Braising / Simmering & Inverter PWM Hold      |
-| 0x73   | 4 B    | Null Padding (0x00000000)                              |
-| 0x77   | 2 B    | CRC-16/CCITT-FALSE Checksum                            |
+| 0x44   | 45 B   | Hold / Control Table (sparse 11 x 9-byte stage matrix) |
+| 0x71   | 6 B    | Trailer / Special Flags (copied to 0x10000408..0x40D)  |
+| 0x77   | 2 B    | CRC-16/CCITT Checksum (poly 0x1021, init 0x0000)       |
 +--------+--------+--------------------------------------------------------+
 Total: 121 Bytes (242 Hex Characters)
 ```
@@ -81,6 +81,49 @@ Each phase segment (`0x0C`–`0x43`) conforms to this 14-byte descriptor:
 | `+0x08 - +0x09` | **Intermittent Duty** | `uint16_t` (BE) | Low-power pulsation duty parameter. |
 | `+0x0A - +0x0B` | **Stage Delimiter** | `uint16_t` (BE) | Phase boundary delimiter (`0x085A`, `0x095A`, `0x0A5A`, `0x0C5A`). |
 | `+0x0C - +0x0D` | **Interlock Flags** | `uint16_t` (BE) | Safety interlock status (`0x0200`, `0x0400`, `0x0401`). |
+
+### 2.2 Decoded 45-Byte Hold / Control Table (`0x44`–`0x70`)
+
+Disassembly of the LPC11xx profile unpacker (`0x724e..0x7328`), stage loader (`0xad8c..0xaf12`), threshold checks (`0xa250..0xa2f4`), and PWM loop (`0xa522..0xa5ac`, 1-second tick at `0x1ac4`/`0x1b7a`) proves that bytes `0x44..0x70` (`0x2d` = 45 bytes) are a **sparse encoding of an 11-row × 9-byte stage matrix** stored in RAM at `0x1000040e..0x10000470`.
+
+Each row `r` (`0..10`) at `0x1000040e + r * 9` is copied by `0xad8c` into the active control struct (`0x10001a8d` and `0x1000039c`):
+
+| Col | RAM Offset (active) | Meaning | Unit / Behavior |
+| :---: | :---: | :--- | :--- |
+| `0` | `0x100003e8` (`u16`) | **Phase duration** (`dur`) | Minutes (`0x00` = skip immediately, `0xFF` = remaining user duration). Checked by `0xa2f4` against elapsed stage minutes (`0x1000031f`). |
+| `1` | `0x100003a9` | **Bottom advance temp** (`b_adv`) | °C. If bottom NTC (`0x100003c8`) `> b_adv` for 3 ticks, `0xa27c` triggers stage advance. |
+| `2` | `0x100003aa` | **Lid advance temp** (`l_adv`) | °C. If lid NTC (`0x100003ca`) `> l_adv` for 3 ticks, `0xa250` triggers stage advance. |
+| `3` | `0x100003ab` | **Bottom target cutoff** (`b_tgt`) | °C. If bottom NTC `> b_tgt` for 3 ticks, `0xa2a8` sets `0x100003c2 = 1` and `0xa522` pauses IH coil output until bottom NTC `<= b_tgt`. **No minimum temp check exists.** |
+| `4` | *(not copied)* | **Constant / reserved** | `0x6E` (110) in rows 5–8; never read by `0xad8c`. |
+| `5` | `0x100003af` | **IH PWM ON ticks** (`ih_d`) | Seconds ON per `ih_p`-second period (`0xa582..0xa590`). |
+| `6` | `0x100003ac` | **Lid target cutoff** (`l_tgt`) | °C. If lid NTC `> l_tgt` for 3 ticks, `0xa2ce` sets `0x100003c1 = 1` and `0xa546` pauses lid heater until lid NTC `<= l_tgt`. |
+| `7` | `0x100003b1` | **Lid PWM ON ticks** (`lid_d`) | Seconds ON per **hardcoded 32-second** (`0x20`) period (`0xa592..0xa5ac`). |
+| `8` | `0x100003ae` | **IH PWM period** (`ih_p`) | Seconds (`uint8_t`, 1–255; stock profiles use `0x10` = 16 s). |
+
+> [!NOTE]
+> `0x7256..0x7314` performs 48 byte stores from the 45 unique bytes `0x44..0x70`: profile byte **`0x5d`** (`lid_d`) is replicated into **rows 6, 7, 8, and 10 col 7**. Bytes not listed below retain their previous/initialized value in RAM.
+
+#### Exact Profile Byte → `(Row, Col)` Map (`0x44`–`0x70`)
+
+| Profile Offset | Target `(Row, Col)` | Field | `yoghurt` (`0101`) | `cooking` (`0103`) | `cake` (`0100`) |
+| :---: | :---: | :--- | :---: | :---: | :---: |
+| `0x44`–`0x46` | `(1,0), (1,3), (1,5)` | `dur, b_tgt, ih_d` | `0, 40, 10` | `0, 40, 10` | `0, 40, 10` |
+| `0x47`–`0x49` | `(2,0), (2,3), (2,5)` | `dur, b_tgt, ih_d` | `15, 39, 3` | `0, 60, 0` | `0, 60, 0` |
+| `0x4a`–`0x4e` | `(3,0), (3,1), (3,2), (3,3), (3,5)` | `dur, b_adv, l_adv, b_tgt, ih_d` | `0, 145, 85, 115, 0` | `30, 145, 85, 115, 14` | `8, 145, 120, 50, 6` |
+| `0x4f`–`0x50` | `(4,0), (4,5)` | `dur, ih_d` | `0, 0` | `0, 0` | `0, 0` |
+| `0x51`–`0x57` | `(5,0..5), (5,8)` | `dur, b_adv, l_adv, b_tgt, c4, ih_d, ih_p` | `0, 130, 120, 115, 110, 0, 16` | `0, 130, 120, 115, 110, 0, 16` | `30, 130, 120, 102, 110, 4, 16` |
+| `0x58`–`0x5d` | `(6,0), (6,3..7)` | `dur, b_tgt, c4, ih_d, l_tgt, lid_d` | `0, 117, 110, 0, 40, 5` | `0, 117, 110, 0, 105, 10` | `0, 130, 110, 0, 105, 15` |
+| `0x5e`–`0x64` | `(7,0), (7,1), (7,3..6), (7,8)` | `dur, b_adv, b_tgt, c4, ih_d, l_tgt, ih_p` | `0, 117, 130, 110, 0, 40, 16` | `0, 117, 130, 110, 0, 105, 16` | `255, 150, 102, 110, 4, 105, 16` |
+| `0x65`–`0x6b` | `(8,0), (8,1), (8,3..6), (8,8)` | `dur, b_adv, b_tgt, c4, ih_d, l_tgt, ih_p` | **`255, 117, 39, 110, 2, 40, 16`** | `255, 117, 110, 110, 8, 105, 16` | `0, 130, 130, 110, 0, 105, 16` |
+| `0x6c`–`0x6d` | `(9,0), (9,6)` | `dur, l_tgt` | `0, 105` | `0, 105` | `0, 105` |
+| `0x6e`–`0x70` | `(10,0), (10,3), (10,5)` | `dur, b_tgt, ih_d` | `0, 90, 0` | `0, 90, 0` | `0, 90, 0` |
+
+> [!TIP]
+> In **byte `0x65..0x6b` (Row 8)**, all non-rice/non-keep-warm modes (`type = flags & 0x1F` other than `1`, `2`, `12` — e.g. `yoghurt` = `9`, `cooking` = `6`, `cake` = `8`) dispatch through `0xac1c`. Setting **`0x65 = 0xFF`**, **`0x66 = 0x75` (117 °C)**, **`0x67 = target_C`**, **`0x69 = ih_duty_sec`**, **`0x6b = ih_period_sec`**, **`0x5c/0x63/0x6a = lid_target_C`**, and **`0x5d = lid_duty_sec`** turns the cooker into a hardware-regulated constant-temperature bath for arbitrary user durations!
+
+The 6-byte trailer `0x71..0x76` is copied verbatim to `0x10000408..0x1000040d` (`0x7320`). All stock profiles leave it all-zero; value `0xAA` at `0x71` triggers a special check at `0xa8ee`.
+
+Also confirmed: **0x1000031d** (IH inverter power/frequency level sent over the internal bus command `0x54`) is clamped to `0x46..0x78` (70–120, default `0x6E` = 110) and is **not** exposed inside the profile payload.
 
 ---
 
@@ -229,6 +272,41 @@ Optimized specifically for short-grain Japanese sushi rice (*shari*): shorter so
 | **Stage 4: High-Power Boil-off** | Dynamic (`0xFFFF`) | 112°C | 118°C | Vigorous boil until water is evaporated (~15.5m). |
 | **Stage 5: Fast Settle** | 360 sec (6m 00s) | 90°C | 110°C | Short steam holding phase before ready chime. |
 | **Completion** | — | 73°C | 78°C | Transitions to `autokeepwarm`. |
+
+### 3.9 Constant-Temperature Hold Profiles: Sous-Vide & Chocolate Tempering (`yoghurt` template)
+
+Because the MCU exposes no `set_temp`, `set_power`, or `set_pid` command, constant-temperature regulation is done by customizing the `yoghurt` (`0x0101`, `flags=0x09`, `cook_type=9`, `b10_11=0x0040`) hold table. The MCU's own 3-tick hysteresis loop (`0xa2a8` / `0xa522` for bottom IH, `0xa2ce` / `0xa546` for lid) cuts off heating whenever the NTC exceeds the Row 8 target temperature, with **no minimum temperature guard**.
+
+| Preset | Menu ID | Bottom Cutoff (`0x67`) | Lid Cutoff (`0x5c`/`0x63`/`0x6a`) | IH PWM (`0x69`/`0x6b`) | Lid PWM (`0x5d`/32s) | Default / Range |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Sous-Vide** | `0x0108` | **60 °C** (`0x3C`) | 60 °C | `3/16 s` (18.8%) | `5/32 s` (15.6%) | `02:00` (`00:30`–`24:00`) |
+| **Chocolate Melt** | `0x0109` | **45 °C** (`0x2D`) | 45 °C | `2/16 s` (12.5%) | `2/32 s` (6.3%) | `00:45` (`00:10`–`04:00`) |
+| **Chocolate Temper** | `0x010A` | **31 °C** (`0x1F`) | 31 °C | `1/32 s` (3.1%) | `0/32 s` (off) | `02:00` (`00:15`–`08:00`) |
+
+> [!WARNING]
+> Physical thermal mass matters for low-temperature holds. The bottom NTC reads the outer pan base through thick metal, and `0x1000031d` (IH power level) is fixed in the MCU. For chocolate tempering (31–32 °C), use a **water bath (bain-marie bowl)** and the smallest PWM burst (`1/32 s` or slower, e.g. `1/48 s`) with `lid_duty = 0` to avoid overshoot.
+
+Generate any target temperature with:
+
+```sh
+uv run scripts/generate_custom_profile.py hold --preset sous_vide --menu-id 0x0108
+uv run scripts/generate_custom_profile.py hold --preset chocolate_melt --menu-id 0x0109
+uv run scripts/generate_custom_profile.py hold --preset chocolate_temper --menu-id 0x010A
+```
+
+#### Live Hardware Verification (2026-12-28)
+
+Both tests used water already hot (~90 °C) from the preceding `Hotpot` run, sent via `down set_start`:
+
+1. **`0x0108` (`sous_vide`, target 60 °C, `IH=3/16s`, `lid=5/32s`, 120 min)**:
+   - Immediately accepted (`mode=running`, `err=off`), stepped through `Preheating` (rows 0–7, `dur=0`), and **locked onto `stage=Holding` (`0x08`)**.
+   - Bottom pan stayed at **89–90 °C** (did not re-engage the IH coil since `90 °C > 60 °C`), confirming that the unwritten `row 8 col 2` (`l_adv`) byte in `0x1000040e` is **not** zero at runtime (`lid=88–89 °C` did not advance past Row 8).
+2. **`0x010B` (target 95 °C, `IH=4/16s`, `lid=5/32s`, 10 min)**:
+   - `t=0`: `temp=90.0 °C`, `lid=89.0 °C`, `rem=10.0 min`
+   - `t=60s`: `temp=93.0 °C`, `lid=90.0 °C`, `stage=Holding`
+   - `t=150s`: `temp=96.0 °C`, `lid=93.0 °C`, `rem=8.0 min`
+   - `t=240s`: **`temp=96.0 °C`** (steady at target +1 °C), `lid=98.0 °C` (steam heating under closed lid), `rem=6.0 min`, `err=off`.
+   - Stopped cleanly with `down set_func "end"`.
 
 ---
 

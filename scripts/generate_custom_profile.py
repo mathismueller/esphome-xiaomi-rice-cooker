@@ -26,9 +26,143 @@ STOCK_PROFILES = {
 }
 
 
+# Hold-table byte offsets inside the 121-byte profile (mapped to 11x9 matrix at 0x1000040e)
+HOLD_ROW2_DUR = 0x47
+HOLD_ROW2_BOTTOM_TARGET = 0x48
+HOLD_ROW2_IH_DUTY = 0x49
+HOLD_ROW6_LID_TARGET = 0x5C
+HOLD_LID_DUTY = 0x5D            # Replicated to rows 6, 7, 8, 10 col 7 (period hardcoded to 32s)
+HOLD_ROW7_LID_TARGET = 0x63
+HOLD_ROW8_DUR = 0x65            # 0xFF = remaining user-configured duration
+HOLD_ROW8_BOTTOM_ADV = 0x66
+HOLD_ROW8_BOTTOM_TARGET = 0x67
+HOLD_ROW8_IH_DUTY = 0x69
+HOLD_ROW8_LID_TARGET = 0x6A
+HOLD_ROW8_IH_PERIOD = 0x6B      # uint8 seconds (stock: 16s)
+
+HOLD_PRESETS = {
+    "sous_vide": {
+        "target_temp": 60,
+        "lid_temp": 60,
+        "ih_duty": 3,
+        "ih_period": 16,
+        "lid_duty": 5,
+        "hours": 2,
+        "minutes": 0,
+        "min_hours": 0,
+        "min_minutes": 30,
+        "max_hours": 24,
+        "max_minutes": 0,
+    },
+    "chocolate_melt": {
+        "target_temp": 45,
+        "lid_temp": 45,
+        "ih_duty": 2,
+        "ih_period": 16,
+        "lid_duty": 2,
+        "hours": 0,
+        "minutes": 45,
+        "min_hours": 0,
+        "min_minutes": 10,
+        "max_hours": 4,
+        "max_minutes": 0,
+    },
+    "chocolate_temper": {
+        "target_temp": 31,
+        "lid_temp": 31,
+        "ih_duty": 1,
+        "ih_period": 32,
+        "lid_duty": 0,
+        "hours": 2,
+        "minutes": 0,
+        "min_hours": 0,
+        "min_minutes": 15,
+        "max_hours": 8,
+        "max_minutes": 0,
+    },
+    "yoghurt": {
+        "target_temp": 39,
+        "lid_temp": 40,
+        "ih_duty": 2,
+        "ih_period": 16,
+        "lid_duty": 5,
+        "hours": 8,
+        "minutes": 0,
+        "min_hours": 6,
+        "min_minutes": 0,
+        "max_hours": 12,
+        "max_minutes": 0,
+    },
+}
+
+
 def parse_int_auto(val: str) -> int:
     """Parse integer from hex (0x...) or decimal string."""
     return int(val, 0)
+
+
+def generate_hold_profile(
+    menu_id: int,
+    target_temp: int,
+    lid_temp: Optional[int] = None,
+    ih_duty: int = 3,
+    ih_period: int = 16,
+    lid_duty: int = 5,
+    duration_hours: int = 2,
+    duration_minutes: int = 0,
+    max_hours: int = 24,
+    max_minutes: int = 0,
+    min_hours: int = 0,
+    min_minutes: int = 30,
+    allow_keepwarm: bool = False,
+) -> str:
+    """
+    Generate a constant-temperature hold profile based on the yoghurt (0x0101)
+    template (flags=0x09, cook_type=9) with explicit Row 8 bottom/lid cutoffs
+    and PWM burst timing.
+    """
+    if not (20 <= target_temp <= 115):
+        raise ValueError(f"target_temp must be between 20 and 115 C (got {target_temp})")
+    if lid_temp is None:
+        lid_temp = target_temp
+    if not (20 <= lid_temp <= 115):
+        raise ValueError(f"lid_temp must be between 20 and 115 C (got {lid_temp})")
+    if not (1 <= ih_period <= 255):
+        raise ValueError(f"ih_period must be between 1 and 255 s (got {ih_period})")
+    if not (0 <= ih_duty <= ih_period):
+        raise ValueError(f"ih_duty must be between 0 and ih_period ({ih_period}, got {ih_duty})")
+    if not (0 <= lid_duty <= 32):
+        raise ValueError(f"lid_duty must be between 0 and 32 s (got {lid_duty})")
+
+    tmpl = bytes.fromhex(STOCK_PROFILES["yoghurt"])
+    payload = bytearray(tmpl[:119])
+    # Skip row 2 (15m pre-stage with ih_p=0) so Row 8 runs immediately with ih_p seconds
+    payload[HOLD_ROW2_DUR] = 0
+    payload[HOLD_ROW2_BOTTOM_TARGET] = target_temp
+    payload[HOLD_ROW2_IH_DUTY] = ih_duty
+    payload[HOLD_ROW6_LID_TARGET] = lid_temp
+    payload[HOLD_LID_DUTY] = lid_duty
+    payload[HOLD_ROW7_LID_TARGET] = lid_temp
+    payload[HOLD_ROW8_DUR] = 0xFF
+    payload[HOLD_ROW8_BOTTOM_ADV] = 117
+    payload[HOLD_ROW8_BOTTOM_TARGET] = target_temp
+    payload[HOLD_ROW8_IH_DUTY] = ih_duty
+    payload[HOLD_ROW8_LID_TARGET] = lid_temp
+    payload[HOLD_ROW8_IH_PERIOD] = ih_period
+
+    return generate_custom_profile(
+        menu_id=menu_id,
+        duration_hours=duration_hours,
+        duration_minutes=duration_minutes,
+        max_hours=max_hours,
+        max_minutes=max_minutes,
+        min_hours=min_hours,
+        min_minutes=min_minutes,
+        allow_keepwarm=allow_keepwarm,
+        stages_raw=bytes(payload[12:68]),
+        pwm_hold_raw=bytes(payload[68:115]),
+        template="yoghurt",
+    )
 
 
 def generate_custom_profile(
@@ -50,9 +184,9 @@ def generate_custom_profile(
     Structure:
       0x00..0x0C (12 B): Header & Duration Limits
       0x0C..0x44 (56 B): Stages 1-4 (4 records * 14 B)
-      0x44..0x73 (47 B): Stage 5 / PWM Hold Table
-      0x73..0x77 ( 4 B): Null Padding (0x00000000)
-      0x77..0x79 ( 2 B): Big-endian CRC-16/CCITT-FALSE
+      0x44..0x71 (45 B): Hold / Control Table (sparse 11x9 matrix at 0x1000040e)
+      0x71..0x77 ( 6 B): Trailer / Special Flags (copied to 0x10000408..0x40D)
+      0x77..0x79 ( 2 B): Big-endian CRC-16/CCITT (poly 0x1021, init 0x0000)
       Total: 121 Bytes = 242 hex characters.
     """
     if menu_id < 0x0100 or menu_id > 0xFFFF:
@@ -118,7 +252,7 @@ def generate_custom_profile(
 
     assert len(payload) == 119, f"Internal error: payload length is {len(payload)}, expected 119"
 
-    # 7. Checksum (CRC-16/CCITT-FALSE across 119 bytes)
+    # 7. Checksum (CRC-16/CCITT poly 0x1021, init 0x0000 across 119 bytes)
     crc = binascii.crc_hqx(bytes(payload), 0x0000)
     full_profile = bytes(payload) + crc.to_bytes(2, "big")
 
@@ -178,6 +312,11 @@ def validate_profile(hex_str: str) -> Dict[str, Any]:
     result["min_duration"] = f"{min_h:02d}:{min_m:02d}" if (min_h or min_m) else "None"
     result["auto_keepwarm"] = bool(flags & 0x20)
     result["induction_active"] = bool(flags & 0xC0)
+    result["cook_type"] = flags & 0x1F
+    result["hold_bottom_target_c"] = raw[HOLD_ROW8_BOTTOM_TARGET]
+    result["hold_lid_target_c"] = raw[HOLD_ROW8_LID_TARGET]
+    result["hold_ih_pwm"] = f"{raw[HOLD_ROW8_IH_DUTY]}/{raw[HOLD_ROW8_IH_PERIOD]}s"
+    result["hold_lid_pwm"] = f"{raw[HOLD_LID_DUTY]}/32s"
 
     # Menu ID Validation
     if 0x0001 <= menu_id <= 0x0004:
@@ -205,7 +344,8 @@ def print_validation_report(res: Dict[str, Any]) -> None:
         print(f"Nominal Duration:   {res['nominal_duration']}")
         print(f"Adjustable Range:   {res['min_duration']} - {res['max_duration']}")
         print(f"Auto Keep-Warm:     {'Enabled' if res['auto_keepwarm'] else 'Disabled'}")
-        print(f"Induction Drive:    {'Active' if res['induction_active'] else 'Inactive'}")
+        print(f"Cook Type (0x1F):   {res['cook_type']} (flags & 0xC0: {'set' if res['induction_active'] else 'clear'})")
+        print(f"Row 8 Hold Target:  bottom={res['hold_bottom_target_c']} C, lid={res['hold_lid_target_c']} C (IH {res['hold_ih_pwm']}, lid {res['hold_lid_pwm']})")
         print(f"CRC-16 Checksum:    {res['stored_crc']} (Computed: {res['calculated_crc']})")
 
     if res["warnings"]:
@@ -283,6 +423,27 @@ def main():
         help="Base stage curves and modulation on a stock profile template (e.g. fine_rice, sushi_rice, cooking, cake)",
     )
 
+    # Command: hold
+    hold_parser = subparsers.add_parser("hold", help="Generate a constant-temperature hold profile (sous-vide, chocolate, yoghurt)")
+    hold_parser.add_argument(
+        "--preset",
+        choices=list(HOLD_PRESETS.keys()),
+        default="sous_vide",
+        help="Starting preset defaults. Default: sous_vide",
+    )
+    hold_parser.add_argument("--menu-id", type=parse_int_auto, default=0x0108, help="Custom Menu ID (>= 0x0100). Default: 0x0108")
+    hold_parser.add_argument("--target-temp", type=int, default=None, help="Bottom pan NTC cutoff in C (20-115)")
+    hold_parser.add_argument("--lid-temp", type=int, default=None, help="Lid NTC cutoff in C (defaults to target-temp)")
+    hold_parser.add_argument("--ih-duty", type=int, default=None, help="IH coil ON seconds per period")
+    hold_parser.add_argument("--ih-period", type=int, default=None, help="IH coil PWM period in seconds (1-255)")
+    hold_parser.add_argument("--lid-duty", type=int, default=None, help="Lid heater ON seconds per 32s period (0-32)")
+    hold_parser.add_argument("--hours", type=int, default=None, help="Nominal duration hours")
+    hold_parser.add_argument("--minutes", type=int, default=None, help="Nominal duration minutes")
+    hold_parser.add_argument("--min-hours", type=int, default=None, help="Min adjustable hours")
+    hold_parser.add_argument("--min-minutes", type=int, default=None, help="Min adjustable minutes")
+    hold_parser.add_argument("--max-hours", type=int, default=None, help="Max adjustable hours")
+    hold_parser.add_argument("--max-minutes", type=int, default=None, help="Max adjustable minutes")
+
     # Command: validate
     val_parser = subparsers.add_parser("validate", help="Validate a 242-hex character profile")
     val_parser.add_argument("profile_hex", help="242-character hex profile string")
@@ -306,6 +467,52 @@ def main():
                 template=args.template,
             )
             print(f"\nGenerated Custom Profile for Menu ID 0x{args.menu_id:04X} ({args.hours}h {args.minutes}m):")
+            print(profile)
+            print("\nValidation check:")
+            res = validate_profile(profile)
+            print_validation_report(res)
+        except Exception as e:
+            print(f"Error: {e}", file=sys.stderr)
+            sys.exit(1)
+
+    elif args.command == "hold":
+        try:
+            preset = HOLD_PRESETS[args.preset]
+            target_temp = preset["target_temp"] if args.target_temp is None else args.target_temp
+            lid_temp = (
+                preset["lid_temp"]
+                if (args.lid_temp is None and args.target_temp is None)
+                else (target_temp if args.lid_temp is None else args.lid_temp)
+            )
+            ih_duty = preset["ih_duty"] if args.ih_duty is None else args.ih_duty
+            ih_period = preset["ih_period"] if args.ih_period is None else args.ih_period
+            lid_duty = preset["lid_duty"] if args.lid_duty is None else args.lid_duty
+            hours = preset["hours"] if args.hours is None else args.hours
+            minutes = preset["minutes"] if args.minutes is None else args.minutes
+            min_hours = preset["min_hours"] if args.min_hours is None else args.min_hours
+            min_minutes = preset["min_minutes"] if args.min_minutes is None else args.min_minutes
+            max_hours = preset["max_hours"] if args.max_hours is None else args.max_hours
+            max_minutes = preset["max_minutes"] if args.max_minutes is None else args.max_minutes
+
+            profile = generate_hold_profile(
+                menu_id=args.menu_id,
+                target_temp=target_temp,
+                lid_temp=lid_temp,
+                ih_duty=ih_duty,
+                ih_period=ih_period,
+                lid_duty=lid_duty,
+                duration_hours=hours,
+                duration_minutes=minutes,
+                max_hours=max_hours,
+                max_minutes=max_minutes,
+                min_hours=min_hours,
+                min_minutes=min_minutes,
+            )
+            print(
+                f"\nGenerated Hold Profile [{args.preset}] Menu ID 0x{args.menu_id:04X}: "
+                f"bottom={target_temp}C lid={lid_temp}C IH={ih_duty}/{ih_period}s lid={lid_duty}/32s "
+                f"({hours}h {minutes:02d}m)"
+            )
             print(profile)
             print("\nValidation check:")
             res = validate_profile(profile)
