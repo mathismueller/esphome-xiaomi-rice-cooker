@@ -60,7 +60,7 @@ classDiagram
         +select_menu_by_name(name)
         +start_selected_menu()
         +cancel()
-        +acknowledge()
+        +set_lid_temperature_sensor(s)
         +mute()
         +refresh()
         -handle_line_(line)
@@ -79,10 +79,9 @@ classDiagram
   - Initializes all entity states to known defaults.
   - Queues initial network status announcement: `down MIIO_net_change local\r`.
 - **`update()` (Polling Interval, 3s)**:
-  - Queues status query: `down get_prop "all"\r`.
-  - If `is_running_`, queues temperature history query: `down get_temp_history\r` every 12s (every 4th cycle) to track live pot temperature without congesting the serial bus.
+  - Queues status query: `down get_prop "all"\r` (which carries live bottom pan & top lid NTC temperatures in `result[11]` bytes 14–15 in all modes; `get_temp_history` is no longer polled periodically).
 - **`loop()` (Every ESPHome cycle)**:
-  - Drains UART receive FIFO into `rx_buffer_` (capacity 1024 bytes).
+  - Drains up to 128 bytes per cycle from the UART receive FIFO into `rx_buffer_` (capacity 1024 bytes) so Wi-Fi/OTA/watchdog stay responsive.
   - Splits incoming data on `\r\n` line delimiters.
   - Passes complete lines to `handle_line_()`.
   - On receiving `get_down`, pops the next command from `command_queue_` and transmits it, or sends `down none\r`.
@@ -102,7 +101,8 @@ classDiagram
 | **Status** | Error Description | `text_sensor` | `event *` / MCU status | Specific hardware fault description (`None`, `Bottom Sensor Fault`, etc.) |
 | **Status** | Hardware Version | `text_sensor` | Status Index 9 (`version`) | Host MCU hardware revision (e.g. `v3`) |
 | **Status** | MCU Version | `text_sensor` | Status Index 9 / handshake | Host MCU firmware revision (e.g. `v26`) |
-| **Sensor** | Temperature | `sensor` | Status Index 3 / Temp History | Real-time temperature in °C (ambient when idle, pot temp when cooking via history stream) |
+| **Sensor** | Temperature | `sensor` | Status Index 11 byte 14 (fallback Index 3) | Live bottom pan NTC temperature in °C in all modes |
+| **Sensor** | Lid Temperature | `sensor` | Status Index 11 byte 15 | Live top lid NTC temperature in °C in all modes |
 | **Sensor** | Remaining Time | `sensor` | Status Index 4 (`t_func`) | Remaining countdown minutes |
 | **Sensor** | Program Duration | `sensor` | Status Index 6 (`t_cook`) | Total profile cooking duration in minutes |
 | **Sensor** | Delay Time | `sensor` | Status Index 5 (`t_precook`) | Scheduled appointment delay in minutes |
@@ -118,12 +118,14 @@ classDiagram
 | **Control** | Start Keep Warm | `button` | Sends `down set_start "<profile>"\r` | Starts Keep Warm |
 | **Control** | Start Cooking | `button` | Sends `down set_start "<profile>"\r` | Starts Steaming / Cooking |
 | **Control** | Start Cake | `button` | Sends `down set_start "<profile>"\r` | Starts Cake baking |
+| **Control** | Start Yoghurt | `button` | Sends `down set_start "<profile>"\r` | Starts Yoghurt fermentation |
 | **Control** | Start Sushi Rice (Experimental) | `button` | Sends `down set_start "<profile>"\r` | Starts 50-min Sushi Rice profile |
 | **Control** | Start Express Rice (Experimental) | `button` | Sends `down set_start "<profile>"\r` | Starts 30-min Express Rice profile |
 | **Control** | Start Favorite | `button` | Sends `down set_start "<favorite>"\r` | Starts the stored favorite program |
-| **Control** | Acknowledge | `button` | Sends `down set_func "ack"\r` | **Known issue (2026-12-28):** `set_func "ack"` does not exist in the LPC11xx MCU firmware and is silently ignored |
 | **Control** | Mute Warnings | `button` | Sends `down set_func "nowarn"\r` | Suppresses recurring reminder beeps |
 | **Control / Diagnostic** | Refresh Status | `button` | Sends `down get_prop "all"\r` | Triggers immediate status refresh |
+| **Diagnostic** | Log Level | `select` | `select.logger` | Switches runtime logging level (`DEBUG` / `VERBOSE`, etc.) |
+| **Diagnostic** | Raw Status | `text_sensor` | Raw UART lines (`disabled_by_default: true`) | Optional raw MCU uplink frames for debugging |
 
 ### 4.1 Home Assistant Native API Services & Actions
 
@@ -131,7 +133,7 @@ The ESPHome node exposes native services directly callable from Home Assistant a
 
 | Service / Action | Parameters | Description |
 | :--- | :--- | :--- |
-| `set_interaction` | `settings` (str), `led_sec` (int), `lid_sec` (int), `alarm_sec` (int) | **Known issue (2026-12-28):** firmware currently sends space-separated quoted args, whereas the MCU expects comma-separated hex inside one quoted string (`"<flags>,<led>,<lid>,<alarm>"`) |
+| `set_interaction` | `settings` (str), `led_sec` (int), `lid_sec` (int), `alarm_sec` (int) | Configures interaction flags (`0x01` LED timeout, `0x02` lid warning, `0x04` alarm/beeper), LED timeout, lid alarm, and buzzer delay using `down set_interaction "<flags>,<led>,<lid>,<alarm>"\r` (also accepts legacy 4-hex `result[7]` masks) |
 | `set_led_timeout` | `seconds` (int) | Configures LED timeout delay in seconds while preserving other interaction settings |
 | `set_lid_warning_timeout` | `seconds` (int) | Configures lid open alarm threshold in seconds |
 | `set_alarm_delay` | `seconds` (int) | Configures snooze / warning repeat delay in seconds |
@@ -145,10 +147,10 @@ action: esphome.xiaomi_rice_cooker_set_led_timeout
 data:
   seconds: 10
 
-# Example 2: Update all interaction timeouts
+# Example 2: Update all interaction timeouts (flags "1" = LED timeout enabled)
 action: esphome.xiaomi_rice_cooker_set_interaction
 data:
-  settings: "0607"
+  settings: "1"
   led_sec: 5
   lid_sec: 10
   alarm_sec: 30
@@ -163,15 +165,14 @@ data:
 Entities are structured via native ESPHome/Home Assistant `entity_category` tags to ensure clean separation on device pages and dashboards:
 1. **Primary Controls & Actions** (Default category, rendered at top):
    - Menu Select (`select.menu_select`), Start Selected Menu, Cancel - Stop.
-   - Quick Start Presets (Quick Rice, Standard Rice, Porridge, Keep Warm, Cooking, Cake, Sushi Rice [Experimental], Express Rice [Experimental], Start Favorite).
+   - Quick Start Presets (Quick Rice, Standard Rice, Porridge, Keep Warm, Cooking, Cake, Yoghurt, Sushi Rice [Experimental], Express Rice [Experimental], Start Favorite).
 2. **Primary Status & Cooking Telemetry** (Default category, rendered under Sensors):
    - Remaining Time, Mode, Stage, Menu, Favorite.
-   - Temperature, Inner Pot Present, Auto Keep Warm, Lid Open Warning, Program Duration, Delay Time, Error.
+   - Temperature, Lid Temperature, Inner Pot Present, Auto Keep Warm, Program Duration, Delay Time, Error.
 3. **Configuration** (`entity_category: config`, grouped under Configuration card in HA):
-   - Acknowledge Warning Chime (`button.acknowledge`).
-   - Mute Warnings (`button.mute`).
+   - Mute Warnings (`button.mute`). *(Note: `acknowledge` remains a deprecated no-op in `button.py` for YAML compatibility and is not included in `packages/cooker.yaml`.)*
 4. **Diagnostics & Debug** (`entity_category: diagnostic`, tucked under Diagnostic card in HA):
-   - Last Button, Last Event, Error Description, Hardware Version, MCU Version, Refresh Status.
+   - Last Button, Last Event, Error Description, Hardware Version, MCU Version, Refresh Status, Log Level, Raw Status (disabled by default).
 
 ---
 

@@ -118,7 +118,7 @@ The array contains exactly **12 elements**:
 
 ### 4.2 Temperature History Stream (`down get_temp_history`)
 
-When the appliance is actively cooking (`is_running_ == true`), real-time temperature is queried using `down get_temp_history\r`. 
+When the appliance is running an eligible profile, `down get_temp_history\r` can return historical bottom-pan NTC samples. **However**, `result[11]` bytes 14 and 15 already expose live bottom and top lid NTC temperatures on every `get_prop "all"` poll in all modes, so periodic `get_temp_history` polling is no longer required. 
 
 - **Idle / Unsupported Profile Response**: When `!(running && !precook && !keepwarm)` or when `0x1000019b == 0 && 0x10000361 == 0 && 0x10000362 == 0` (observed on `Cooking / Steam` `0103`), the MCU replies with `result "0"` (`\r\n` on the first guard, `\r` only on the second). Prefer `result[11]` bytes 14–15 for unconditional live temperature telemetry.
 - **Active Cooking Response**: The MCU returns an open-ended hex byte stream without a closing quote:
