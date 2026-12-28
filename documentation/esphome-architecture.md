@@ -93,7 +93,7 @@ classDiagram
 
 | Entity Category | Entity Name | Type | Source / Action | Description |
 | :--- | :--- | :--- | :--- | :--- |
-| **Status** | Mode | `text_sensor` | Status Index 0 (`func`) | `waiting`, `running`, `autokeepwarm`, `error` |
+| **Status** | Mode | `text_sensor` | Status Index 0 (`func`) | `waiting`, `running`, `precook`, `autokeepwarm`, `set01`–`set03` (note: MCU never emits `error` here; errors arrive via `result[2]` decimal codes and `event *` lines) |
 | **Status** | Stage | `text_sensor` | Status Index 2 (`stage`) | Current cooking phase (e.g. `Idle`, `Boiling`, `Braising`, `Finished`) |
 | **Status** | Menu | `text_sensor` | Status Index 1 (`menu`) | Selected recipe: `Standard Rice`, `Quick Rice`, `Porridge`, `Keep Warm`, etc. |
 | **Status** | Favorite | `text_sensor` | Status Index 10 (`favorite`) | Stored favorite recipe name (e.g. `Cooking / Steam`, `0103`) |
@@ -121,7 +121,7 @@ classDiagram
 | **Control** | Start Sushi Rice (Experimental) | `button` | Sends `down set_start "<profile>"\r` | Starts 50-min Sushi Rice profile |
 | **Control** | Start Express Rice (Experimental) | `button` | Sends `down set_start "<profile>"\r` | Starts 30-min Express Rice profile |
 | **Control** | Start Favorite | `button` | Sends `down set_start "<favorite>"\r` | Starts the stored favorite program |
-| **Control** | Acknowledge | `button` | Sends `down set_func "ack"\r` | Acknowledges active warning chime |
+| **Control** | Acknowledge | `button` | Sends `down set_func "ack"\r` | **Known issue (2026-12-28):** `set_func "ack"` does not exist in the LPC11xx MCU firmware and is silently ignored |
 | **Control** | Mute Warnings | `button` | Sends `down set_func "nowarn"\r` | Suppresses recurring reminder beeps |
 | **Control / Diagnostic** | Refresh Status | `button` | Sends `down get_prop "all"\r` | Triggers immediate status refresh |
 
@@ -131,7 +131,7 @@ The ESPHome node exposes native services directly callable from Home Assistant a
 
 | Service / Action | Parameters | Description |
 | :--- | :--- | :--- |
-| `set_interaction` | `settings` (str), `led_sec` (int), `lid_sec` (int), `alarm_sec` (int) | Configures appliance settings mask, LED timeout, lid alarm, and buzzer delay |
+| `set_interaction` | `settings` (str), `led_sec` (int), `lid_sec` (int), `alarm_sec` (int) | **Known issue (2026-12-28):** firmware currently sends space-separated quoted args, whereas the MCU expects comma-separated hex inside one quoted string (`"<flags>,<led>,<lid>,<alarm>"`) |
 | `set_led_timeout` | `seconds` (int) | Configures LED timeout delay in seconds while preserving other interaction settings |
 | `set_lid_warning_timeout` | `seconds` (int) | Configures lid open alarm threshold in seconds |
 | `set_alarm_delay` | `seconds` (int) | Configures snooze / warning repeat delay in seconds |

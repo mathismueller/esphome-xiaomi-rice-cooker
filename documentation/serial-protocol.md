@@ -60,12 +60,21 @@ All downlink commands are ASCII strings prefixed with `down ` and terminated by 
 | `down MIIO_net_change offline\r` | None | Informs MCU that network connectivity was lost (causes Wi-Fi LED to blink or change color). |
 | `down set_start "<profile>"\r` | `<profile>` (228 or 242 hex chars) | Initiates cooking using the specified cooking profile. |
 | `down set_menu "<profile>"\r` | `<profile>` (228 or 242 hex chars) | Selects a recipe profile on the cooker without immediately activating the heater. |
-| `down set_func "end02"\r` | None | Cancels the active cooking, warming, or timer state and returns to idle/waiting. |
-| `down set_func "nowarn"\r` | None | Disables acoustic warning beeps. |
-| `down set_func "ack"\r` | None | Acknowledges an active warning chime. |
-| `down set_interaction "<cfg>" "<led>" "<lid>" "<alarm>"\r` | Hex parameters | Configures display timeout, lid open warning, and snooze delays. |
-| `down get_temp_history\r` | None | Requests temperature log recorded during the active cooking cycle. |
-| `down update_fw\r` | None | Puts the MCU into firmware update mode. |
+| `down set_func "end02"\r` | None | Cancels active cooking/warming/timer. Plain `"end"` also cancels; `"endXX"` stores hex cancel code `XX` into `0x100001b6`. |
+| `down set_func "nowarn"\r` | None | Suppresses recurring warning chimes (`0x10000330 = 1`). Note: `set_func "ack"` does **not** exist in the LPC11xx MCU firmware. |
+| `down set_cancel\r` | None | Direct alias for cancelling (same handler path as `set_func "end"`). |
+| `down set_interaction "<flags>,<led>,<lid>,<alarm>"\r` | Comma-separated hex inside one quoted string | Configures LED timeout (`0x10000373`), lid open warning limit (`0x1000038e`), alarm delay (`0x1000038f`), and flags byte (bit 0 `0x01` = LED timeout enable, bit 1 `0x02` = lid warning enable, bit 2 `0x04` = alarm/beeper enable). |
+| `down get_temp_history\r` | None | Requests temperature log recorded during eligible active cooking cycles (returns `result "0"` on some profiles such as `Cooking / Steam` `0103`). |
+| `down set_cookmenu <slot_hex>\r` | Hex slot (`1`, `2`, `3`, ...) | Selects a built-in preset slot when idle without sending a 242-char profile. |
+| `down set_cookstart\r` | None | Starts the currently selected menu when idle without resending a 242-char profile. |
+| `down set_setting "<b0>,<b1>[,...]"\r` | Quoted hex params | Updates `0x10000190[0x3a..0x3b]` (and 5 clock/time bytes `0x10000395..0x10000391` when `b1 == 1`) and persists to flash `0xeb000`. |
+| `down get_setting\r` | None | Returns `result "%02x%02x"\r\n` (`0x10000190[0x3a..0x3b]`). |
+| `down get_cook_data\r` | None | Returns `result "<92 hex chars>"\r\n` (46 bytes from `0x10001a5f`). |
+| `down set_factory_reset\r` | None | Resets MCU state/settings. |
+| `down MIIO_net_change cloud\r` / `uap\r` / `updating\r` / `unprov\r` | None | Additional supported Wi-Fi state LED announcements. |
+| `down MIIO_model_req\r` | None | Requests `model chunmi.cooker.normal2\r\n`. |
+| `down MIIO_mcu_version_req\r` | None | Requests `mcu_version 0026\r\n`. |
+| `down update_fw\r` | None | Replies `result "busy"\r` if running, else `result "ready"\r` and enters MCU firmware update mode. |
 
 ---
 
@@ -81,18 +90,18 @@ The array contains exactly **12 elements**:
 
 | Index | Field Name | Example Value | Format / Data Type | Semantic Meaning |
 | :---: | :--- | :--- | :--- | :--- |
-| **0** | `func` (Mode) | `"waiting"` | ASCII Enum | Primary operational state: `waiting` (idle), `running` (cooking), `autokeepwarm` (warm), `precook` (delayed timer), `pause`, `error`. |
-| **1** | `menu` | `"0001"` | 4 Hex characters | Selected recipe ID (`0001` = Fine Rice / Jingzhu, `0002` = Quick Rice / Kuaizhu, `0003` = Porridge / Zhuzhou, `0004` = Keep Warm). |
-| **2** | `stage` | `"null"` / `"02000000ff"` | String | `null` when idle. When cooking, a 10-char hex string: Byte 0 is Stage ID, Bytes 1–2 Rice ID, Byte 3 Taste profile. |
-| **3** | `temp` | `"22"` / `"031e0b230000"` | String / Encoded | **Idle / Waiting**: Current bottom NTC pan thermistor temperature in °C as decimal string (e.g. `"22"` = 22°C). **Cooking (`running`)**: Switches to a 12-char hex string containing elapsed/remaining execution timestamps; live temperature must be read via `get_temp_history`. |
+| **0** | `func` (Mode) | `"waiting"` | ASCII Enum | Primary operational state emitted by `0x49d2..0x4a9e`: `waiting`, `running`, `precook`, `autokeepwarm`, `set01`, `set02`, `set03`. (Note: `"pause"` and `"error"` are **never** emitted here; errors surface via `result[2]` decimal codes and `event *` lines.) |
+| **1** | `menu` | `"0001"` | 4 Hex characters | Selected recipe ID (`0001` = Standard Rice / Jingzhu, `0002` = Quick Rice / Kuaizhu, `0003` = Porridge / Zhuzhou, `0004` = Keep Warm, `0100` = Cake, `0101` = Yoghurt, `0103` = Cooking/Steam, etc.). |
+| **2** | `stage` | `"null"` / `"02000000ff"` | String | Idle/setup: `"null"`, `"precook"`, `"cooktime"`, `"clocktime"`, or `"11%02x%02x%02x%02x"`. Running: 10-char hex (`Byte 0` = stage ID `0x100003a8`, `Bytes 1..3` = `0x100001b3..0x100001b5`, `Byte 4` = `0x10000334`), or `"10..."` when finished. Fault (`0x1000036c != 0`): decimal error code (`0x100003e3`). |
+| **3** | `temp` | `"22"` / `"0b1b1604"` | String / Encoded | **Idle / Precook**: Bottom pan NTC thermistor temperature in °C as decimal string (`0x100003c8`). **Running**: 8-char hex (`0x1000048d, 0x48e, 0x48b, 0x48c`). **Finished / `autokeepwarm`**: 12-char hex (adds `0x1000039a, 0x399`). Use `result[11]` bytes 14–15 for live temperature in all modes. |
 | **4** | `t_func` | `"60"` | Decimal String | Remaining duration of current phase in minutes (countdown timer). |
 | **5** | `t_precook` | `"-1"` / `"750"` | Signed Decimal String | Scheduled appointment delay in minutes. `"-1"` indicates no delayed timer is set. |
 | **6** | `t_cook` | `"60"` | Decimal String | Total duration of the selected cooking program in minutes. |
-| **7** | `setting` | `"0607"` | 4 Hex characters | 16-bit configuration bitmask. Bit 2 (`0x04`): Auto keep-warm toggle. Bit 3 (`0x08`): Lid open warning buzzer feature enabled (configuration toggle, not a physical microswitch). |
-| **8** | `delay` | `"050415"` | 6 Hex characters | Interaction timeouts (hex): Byte 0 = LED off timeout (sec), Byte 1 = Lid open limit (sec), Byte 2 = Lid alarm delay (sec). |
-| **9** | `version` | `"0003001a"` | 8 Hex characters | Hardware version (upper 16 bits = `0x0003`) and MCU firmware version (lower 16 bits = `0x001a` / decimal 26). |
-| **10**| `favorite` | `"0103"` | 4 Hex characters | Stored favorite profile ID and settings. |
-| **11**| `custom` | `"ffff11..."` | 32 Hex characters | Encoded custom appointments and durations for presets. |
+| **7** | `setting` | `"060f"` | 4 Hex characters | 16-bit configuration bitmask (`"%02x%02x"`). High byte: `0x01`=`0x10000190[8]`, `0x02`=LED timeout enable (`0x10000371`), `0x04`=Auto keep-warm (`0x10000190[7]`), `0x08`=Lid open warning enable (`0x10000384`), `0x10`=Alarm/beeper enable (`0x10000385`), `0x20`=`0x1000032b`. Low byte: `0x10000483`. |
+| **8** | `delay` | `"050415"` | 6 Hex characters | Interaction timeouts (hex): Byte 0 = LED off timeout (`0x10000373`, sec), Byte 1 = Lid open limit (`0x1000038e`, sec), Byte 2 = Lid alarm delay (`0x1000038f`, sec). |
+| **9** | `version` | `"0003001a"` | 8 Hex characters | Hardcoded in formatter (`0x4ee0..0x4ee6`): Hardware version `0x0003` (`v3`) and MCU firmware version `0x001a` (`v26`). |
+| **10**| `favorite` | `"0103"` | 4 Hex characters | Stored favorite profile ID (`0x10000190 + 0x32`). |
+| **11**| `custom` | `"ffff11...03051416"` | 32 Hex characters (16 bytes) | Bytes `0..11`: preset appointments/durations (`0x10001b55[0..11]`). Byte `12`: `0x10000346` (stage/mode mirror). Byte `13`: `0x10000347` (phase/state `0..5`). **Byte `14`: live bottom pan NTC °C (`0x100003c8`)**. **Byte `15`: live top lid NTC °C (`0x100003ca`)**. Both temperatures update in **all** modes. |
 
 ### 4.1 Cooking Stages (Stage Field Byte 0)
 
@@ -111,7 +120,7 @@ The array contains exactly **12 elements**:
 
 When the appliance is actively cooking (`is_running_ == true`), real-time temperature is queried using `down get_temp_history\r`. 
 
-- **Idle Response**: When not cooking, the MCU replies with `result "0"\r\n`.
+- **Idle / Unsupported Profile Response**: When `!(running && !precook && !keepwarm)` or when `0x1000019b == 0 && 0x10000361 == 0 && 0x10000362 == 0` (observed on `Cooking / Steam` `0103`), the MCU replies with `result "0"` (`\r\n` on the first guard, `\r` only on the second). Prefer `result[11]` bytes 14–15 for unconditional live temperature telemetry.
 - **Active Cooking Response**: The MCU returns an open-ended hex byte stream without a closing quote:
   ```text
   result "161515161c242a3031302f2eaa2f2f2e2f...\r\n
@@ -144,8 +153,10 @@ The host MCU pushes spontaneous events on the serial line without waiting for a 
   - `pause_<payload>`: Cooking program paused.
   - `resume_<payload>` / `resumep_<payload>`: Cooking program resumed.
   - `finish_<payload>` / `finisha_<payload>`: Cooking program finished.
-- `props work_status "<status>"\r\n`: Cooker operating phase update (`standby`, `cooking-quickly`, `preorder`, etc.).
-- `event riceready "%04x"\r\n`: Emitted when cooking program completes and ready chime plays.
+- `props work_status "<status>"\r\n`: Cooker operating phase update (`standby`, `preorder`, `cooking-selected`, `cooking-delicacy`, `cooking-quickly`, `cooking-porridge`, `keepwarm`, `idle`, `busy`).
+- `props ota_state "%s"\r\n`: OTA state notification during MCU firmware updates.
+- `event riceready "%04x","keepwarm"\r\n` or `"standby"\r\n`: Emitted when cooking program completes and ready chime plays.
+- Additional `props runstatus` prefixes in MCU binary (`0x4754..0x47f0`): `menuf`, `menu`, `error`, `version`.
 
 ### 5.2 Sensor & Safety Alarms
 The LPC11xx MCU executes continuous hardware safety diagnostics and broadcasts alarms if faults occur:

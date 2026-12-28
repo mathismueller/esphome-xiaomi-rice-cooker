@@ -82,6 +82,7 @@ Detailed technical documentation is available under [`documentation/`](documenta
 - [ESPHome Implementation Architecture](documentation/esphome-architecture.md) — Custom `chunmi_cooker` external component design, C++ classes, Home Assistant entity models, and native API services.
 - [Cooking Profile Format & Stage Curves](research/2026-10-14%20cooking%20profile%20format.md) — Binary profile format, 242-char schema, CRC-16 checksum, and custom profile generator.
 - [MCU Control & Thermodynamics](research/2026-10-14%20mcu%20cooking%20control%20and%20thermodynamics.md) — Microcontroller heating curves, phase transitions, and inverter modulation.
+- [MCU Disassembly Verification (2026-12-28)](research/2026-12-28%20mcu%20disassembly%20verification.md) — Verified `get_prop` / `result[11]` live NTC temperatures, `set_interaction` / `ack` bugs, and undocumented MCU commands.
 - [Bench Setup & Feasibility](research/2026-09-25%20feasibility.md) — Bench wiring, safety checklist, UART headers, and expected signatures.
 
 ## Home Assistant Integration
