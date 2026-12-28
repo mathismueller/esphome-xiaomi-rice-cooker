@@ -9,12 +9,19 @@ authors = [
 ]
 requires-python = ">=3.13"
 dependencies = [
-  "esphome >= 2026.10.2",
+  "esphome >= 2026.12.2",
 ]
 
 [dependency-groups]
 dev = [
     "esptool>=5.3.1",
     "pyserial>=3.5",
+]
+
+[tool.uv]
+# esphome 2026.12.2 pins cryptography==50.0.2 while aioesphomeapi==46.34.0 caps
+# cryptography<49.0.0 on Intel macOS (x86_64 darwin), breaking universal uv locks.
+environments = [
+    "sys_platform != 'darwin' or platform_machine != 'x86_64'",
 ]
 
