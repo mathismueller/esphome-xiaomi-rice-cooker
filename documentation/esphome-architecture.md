@@ -121,7 +121,8 @@ classDiagram
 | **Control** | Start Yoghurt | `button` | Sends `down set_start "<profile>"\r` | Starts Yoghurt fermentation |
 | **Control** | Start Sushi Rice (Experimental) | `button` | Sends `down set_start "<profile>"\r` | Starts 50-min Sushi Rice profile |
 | **Control** | Start Express Rice (Experimental) | `button` | Sends `down set_start "<profile>"\r` | Starts 30-min Express Rice profile |
-| **Control** | Start Hotpot | `button` | Sends `down set_start "<profile>"\r` | Starts custom 100 °C Hotpot hold (`0107`, `IH=6/16s`, `lid=0/32s`, 2h, 30m–4h adjustable, keep-warm off; boil broth first) |
+| **Control** | Hotpot Temperature | `number` | Restored template slider (`80–115 °C`, default `100 °C`) | Sets the target bottom-NTC cutoff used by `Start Hotpot`, `Start Selected Menu` (Hotpot), `start_with_duration("Hotpot", ...)`, and `Set Selected as Favorite`. Changing it while Hotpot is running updates the active cook immediately while keeping remaining time |
+| **Control** | Start Hotpot | `button` | Sends `down set_start "<profile>"\r` | Starts custom Hotpot hold (`0107`, `IH=6/16s`, `lid=0/32s`, 2h, 30m–4h adjustable, keep-warm off) using the `Hotpot Temperature` slider |
 | **Control** | Start Sous-Vide | `button` | Sends `down set_start "<profile>"\r` | Starts custom 60 °C Sous-Vide hold (`0108`, `IH=3/16s`, `lid=5/32s`, 2h, 30m–24h adjustable) |
 | **Control** | Start Chocolate Melt | `button` | Sends `down set_start "<profile>"\r` | Starts custom 45 °C Chocolate Melt hold (`0109`, `IH=2/16s`, `lid=2/32s`, 45m, 10m–4h adjustable) |
 | **Control** | Start Chocolate Temper | `button` | Sends `down set_start "<profile>"\r` | Starts custom 31 °C Chocolate Temper hold (`010A`, `IH=1/32s`, `lid=0/32s`, 2h, 15m–8h adjustable) |

@@ -203,7 +203,7 @@ void CookerButton::press_action() {
     case CookerButtonAction::START_YOGHURT: this->parent_->start_profile(load_profile(profiles::YOGHURT)); break;
     case CookerButtonAction::START_SUSHI_RICE: this->parent_->start_profile(load_profile(profiles::SUSHI_RICE)); break;
     case CookerButtonAction::START_EXPRESS_RICE: this->parent_->start_profile(load_profile(profiles::EXPRESS_RICE)); break;
-    case CookerButtonAction::START_HOTPOT: this->parent_->start_profile(load_profile(profiles::HOTPOT)); break;
+    case CookerButtonAction::START_HOTPOT: this->parent_->start_hotpot(); break;
     case CookerButtonAction::START_SOUS_VIDE: this->parent_->start_profile(load_profile(profiles::SOUS_VIDE)); break;
     case CookerButtonAction::START_CHOCOLATE_MELT: this->parent_->start_profile(load_profile(profiles::CHOCOLATE_MELT)); break;
     case CookerButtonAction::START_CHOCOLATE_TEMPER: this->parent_->start_profile(load_profile(profiles::CHOCOLATE_TEMPER)); break;
@@ -287,10 +287,55 @@ void ChunmiCooker::start_selected_menu() {
   }
   ESP_LOGI(TAG, "Starting currently selected menu: %s", current_menu.c_str());
   const MenuEntry *entry = find_menu_by_name(current_menu);
-  if (entry != nullptr && entry->profile != nullptr) {
+  if (entry != nullptr && strcmp(entry->id, "0107") == 0) {
+    this->start_hotpot();
+  } else if (entry != nullptr && entry->profile != nullptr) {
     this->start_profile(load_profile(entry->profile));
   } else {
     this->start_profile(load_profile(profiles::KUAIZHU));
+  }
+}
+
+std::string ChunmiCooker::build_hotpot_profile_(uint8_t target_temp, uint16_t minutes) const {
+  uint8_t temp = target_temp < 80 ? 80 : (target_temp > 115 ? 115 : target_temp);
+  uint8_t lid_temp = temp < 95 ? temp : 95;
+  std::string profile = load_profile(profiles::HOTPOT);
+  uint8_t raw[121];
+  if (!decode_profile_hex(profile, raw)) {
+    ESP_LOGE(TAG, "Failed to decode HOTPOT template profile");
+    return profile;
+  }
+  if (minutes > 0) {
+    uint16_t dur = minutes > 240 ? 240 : minutes;
+    raw[3] = static_cast<uint8_t>(dur / 60);
+    raw[4] = static_cast<uint8_t>(dur % 60);
+  }
+  raw[0x48] = temp;
+  raw[0x5C] = lid_temp;
+  raw[0x63] = lid_temp;
+  raw[0x67] = temp;
+  raw[0x6A] = lid_temp;
+  encode_profile_hex(raw, profile);
+  return profile;
+}
+
+void ChunmiCooker::start_hotpot() {
+  ESP_LOGI(TAG, "Starting Hotpot (0107) at target=%u C (IH 6/16s, lid 0/32s)", this->hotpot_temp_);
+  this->start_profile(this->build_hotpot_profile_(this->hotpot_temp_));
+}
+
+void ChunmiCooker::set_hotpot_temp(uint8_t temp, bool apply_if_running) {
+  uint8_t clamped = temp < 80 ? 80 : (temp > 115 ? 115 : temp);
+  this->hotpot_temp_ = clamped;
+  ESP_LOGI(TAG, "Hotpot target temperature set to %u C", clamped);
+  if (apply_if_running && this->is_running_ && this->menu_text_sensor_ != nullptr &&
+      this->menu_text_sensor_->state == "Hotpot") {
+    uint16_t remaining = (this->last_remaining_ >= 1.0f && this->last_remaining_ <= 240.0f)
+                             ? static_cast<uint16_t>(this->last_remaining_)
+                             : 120;
+    ESP_LOGI(TAG, "Applying new Hotpot temperature (%u C) to active cook (%u min remaining)",
+             clamped, remaining);
+    this->start_profile(this->build_hotpot_profile_(clamped, remaining));
   }
 }
 
@@ -303,7 +348,9 @@ void ChunmiCooker::start_with_duration(const std::string &menu, uint16_t minutes
     ESP_LOGW(TAG, "Cannot start_with_duration: unknown or unsupported menu '%s'", menu.c_str());
     return;
   }
-  std::string profile = load_profile(entry->profile);
+  std::string profile = (strcmp(entry->id, "0107") == 0)
+                            ? this->build_hotpot_profile_(this->hotpot_temp_)
+                            : load_profile(entry->profile);
   uint16_t applied_minutes = 0;
   if (!patch_profile_duration(profile, minutes, applied_minutes)) {
     ESP_LOGW(TAG, "Menu '%s' (%s) has fixed duration (%u min); starting with default duration",
@@ -399,7 +446,10 @@ void ChunmiCooker::set_selected_as_favorite() {
     return;
   }
   ESP_LOGI(TAG, "Saving '%s' (%s) to MCU favorite slot 5 via set_menu", entry->name, entry->id);
-  this->set_menu_profile(load_profile(entry->profile));
+  std::string profile = (strcmp(entry->id, "0107") == 0)
+                            ? this->build_hotpot_profile_(this->hotpot_temp_)
+                            : load_profile(entry->profile);
+  this->set_menu_profile(profile);
 }
 
 void ChunmiCooker::set_interaction(const std::string &settings, uint8_t led_sec, uint8_t lid_sec, uint8_t alarm_sec) {

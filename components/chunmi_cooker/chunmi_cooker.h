@@ -110,6 +110,8 @@ class ChunmiCooker : public PollingComponent, public uart::UARTDevice {
   void start_selected_menu();
   void start_with_duration(const std::string &menu, uint16_t minutes);
   void start_temp_hold(uint8_t target_temp, uint16_t minutes);
+  void start_hotpot();
+  void set_hotpot_temp(uint8_t temp, bool apply_if_running = false);
   void set_selected_as_favorite();
   void set_interaction(const std::string &settings, uint8_t led_sec, uint8_t lid_sec, uint8_t alarm_sec);
   void set_led_timeout(uint8_t sec);
@@ -126,6 +128,7 @@ class ChunmiCooker : public PollingComponent, public uart::UARTDevice {
   void parse_json_result_(const std::string &json_str);
   void handle_event_(const std::string &event_str);
   void handle_props_(const std::string &props_str);
+  std::string build_hotpot_profile_(uint8_t target_temp, uint16_t minutes = 0) const;
 
   std::string rx_buffer_;
   std::queue<std::string> command_queue_;
@@ -135,6 +138,7 @@ class ChunmiCooker : public PollingComponent, public uart::UARTDevice {
   std::string last_mode_;
   std::string last_stage_;
   float last_remaining_{-1.0f};
+  uint8_t hotpot_temp_{100};
 
   // Interaction & Settings tracking
   std::string current_settings_{"060f"};

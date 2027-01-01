@@ -6,6 +6,14 @@ substitutions:
 esphome:
   name: ${name}
   friendly_name: ${friendly_name}
+  on_boot:
+    priority: -100
+    then:
+      - lambda: |-
+          float v = id(hotpot_temperature).state;
+          if (!std::isnan(v)) {
+            id(my_cooker).set_hotpot_temp(static_cast<uint8_t>(v), false);
+          }
 
 esp8266:
   board: esp8285
@@ -51,6 +59,24 @@ select:
   - platform: logger
     name: "Log Level"
     entity_category: diagnostic
+
+number:
+  - platform: template
+    name: "Hotpot Temperature"
+    id: hotpot_temperature
+    icon: mdi:thermometer
+    unit_of_measurement: "°C"
+    device_class: temperature
+    min_value: 80
+    max_value: 115
+    step: 1
+    initial_value: 100
+    optimistic: true
+    restore_value: true
+    mode: slider
+    set_action:
+      - lambda: |-
+          id(my_cooker).set_hotpot_temp(static_cast<uint8_t>(x), true);
 
 button:
   - platform: chunmi_cooker
