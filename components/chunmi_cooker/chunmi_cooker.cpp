@@ -224,6 +224,7 @@ void ChunmiCooker::set_network_state(const std::string &state) {
 }
 
 void ChunmiCooker::cancel() {
+  this->clear_hotpot_pending_();
   ESP_LOGI(TAG, "Executing Cancel / Stop: down set_func \"end02\"");
   if (this->last_button_text_sensor_ != nullptr) {
     this->last_button_text_sensor_->publish_state("Cancel");
@@ -256,6 +257,7 @@ void ChunmiCooker::refresh() {
 }
 
 void ChunmiCooker::start_profile(const std::string &profile) {
+  this->clear_hotpot_pending_();
   ESP_LOGI(TAG, "Starting cooking profile: %.16s...", profile.c_str());
   if (this->last_button_text_sensor_ != nullptr) {
     this->last_button_text_sensor_->publish_state("Start");
@@ -297,7 +299,7 @@ void ChunmiCooker::start_selected_menu() {
 }
 
 std::string ChunmiCooker::build_hotpot_profile_(uint8_t target_temp, uint16_t minutes) const {
-  uint8_t temp = target_temp < 80 ? 80 : (target_temp > 115 ? 115 : target_temp);
+  uint8_t temp = target_temp < 60 ? 60 : (target_temp > 115 ? 115 : target_temp);
   uint8_t lid_temp = temp < 95 ? temp : 95;
   std::string profile = load_profile(profiles::HOTPOT);
   uint8_t raw[121];
@@ -311,31 +313,71 @@ std::string ChunmiCooker::build_hotpot_profile_(uint8_t target_temp, uint16_t mi
     raw[4] = static_cast<uint8_t>(dur % 60);
   }
   raw[0x48] = temp;
+  raw[0x49] = this->hotpot_ih_duty_;
   raw[0x5C] = lid_temp;
   raw[0x63] = lid_temp;
   raw[0x67] = temp;
+  raw[0x69] = this->hotpot_ih_duty_;
   raw[0x6A] = lid_temp;
+  raw[0x6B] = this->hotpot_ih_period_;
   encode_profile_hex(raw, profile);
   return profile;
 }
 
+void ChunmiCooker::clear_hotpot_pending_() {
+  this->hotpot_apply_pending_ = false;
+  this->hotpot_restart_waiting_ = false;
+}
+
+void ChunmiCooker::schedule_hotpot_apply_() {
+  if (!this->is_running_ || this->menu_text_sensor_ == nullptr ||
+      this->menu_text_sensor_->state != "Hotpot") {
+    return;
+  }
+  if (this->hotpot_restart_waiting_) {
+    // Already waiting for MCU to stop; the pending restart will read the latest settings.
+    ESP_LOGD(TAG, "Hotpot restart already waiting; latest settings will be applied");
+    return;
+  }
+  this->hotpot_apply_pending_ = true;
+  this->hotpot_apply_due_ms_ = millis() + 2000;
+  ESP_LOGD(TAG, "Scheduled Hotpot restart in 2000 ms (target=%u C, IH=%u/%us)",
+           this->hotpot_temp_, this->hotpot_ih_duty_, this->hotpot_ih_period_);
+}
+
 void ChunmiCooker::start_hotpot() {
-  ESP_LOGI(TAG, "Starting Hotpot (0107) at target=%u C (IH 6/16s, lid 0/32s)", this->hotpot_temp_);
+  ESP_LOGI(TAG, "Starting Hotpot (0107) at target=%u C (IH %u/%us, lid 0/32s)",
+           this->hotpot_temp_, this->hotpot_ih_duty_, this->hotpot_ih_period_);
   this->start_profile(this->build_hotpot_profile_(this->hotpot_temp_));
 }
 
 void ChunmiCooker::set_hotpot_temp(uint8_t temp, bool apply_if_running) {
-  uint8_t clamped = temp < 80 ? 80 : (temp > 115 ? 115 : temp);
+  uint8_t clamped = temp < 60 ? 60 : (temp > 115 ? 115 : temp);
   this->hotpot_temp_ = clamped;
   ESP_LOGI(TAG, "Hotpot target temperature set to %u C", clamped);
-  if (apply_if_running && this->is_running_ && this->menu_text_sensor_ != nullptr &&
-      this->menu_text_sensor_->state == "Hotpot") {
-    uint16_t remaining = (this->last_remaining_ >= 1.0f && this->last_remaining_ <= 240.0f)
-                             ? static_cast<uint16_t>(this->last_remaining_)
-                             : 120;
-    ESP_LOGI(TAG, "Applying new Hotpot temperature (%u C) to active cook (%u min remaining)",
-             clamped, remaining);
-    this->start_profile(this->build_hotpot_profile_(clamped, remaining));
+  if (apply_if_running) {
+    this->schedule_hotpot_apply_();
+  }
+}
+
+void ChunmiCooker::set_hotpot_power(const std::string &level, bool apply_if_running) {
+  uint8_t duty = 0;
+  uint8_t period = 16;
+  if (level == "Gentle") {
+    duty = 3;
+  } else if (level == "Medium") {
+    duty = 4;
+  } else if (level == "High") {
+    duty = 6;
+  } else {
+    ESP_LOGW(TAG, "Unknown Hotpot power level '%s' (expected Gentle/Medium/High)", level.c_str());
+    return;
+  }
+  this->hotpot_ih_duty_ = duty;
+  this->hotpot_ih_period_ = period;
+  ESP_LOGI(TAG, "Hotpot power set to %s (IH %u/%us)", level.c_str(), duty, period);
+  if (apply_if_running) {
+    this->schedule_hotpot_apply_();
   }
 }
 
@@ -511,7 +553,9 @@ void ChunmiCooker::start_favorite() {
   }
   ESP_LOGI(TAG, "Starting stored favorite recipe: %s", this->favorite_raw_.c_str());
   const MenuEntry *entry = find_menu_by_id(this->favorite_raw_);
-  if (entry != nullptr && entry->profile != nullptr) {
+  if (entry != nullptr && strcmp(entry->id, "0107") == 0) {
+    this->start_hotpot();
+  } else if (entry != nullptr && entry->profile != nullptr) {
     this->start_profile(load_profile(entry->profile));
   } else {
     this->queue_command("down set_start \"" + this->favorite_raw_ + "\"\r");
@@ -609,6 +653,32 @@ void ChunmiCooker::loop() {
         this->rx_buffer_.clear();
       }
     }
+  }
+
+  uint32_t now = millis();
+  if (this->hotpot_apply_pending_ &&
+      static_cast<int32_t>(now - this->hotpot_apply_due_ms_) >= 0) {
+    this->hotpot_apply_pending_ = false;
+    if (this->is_running_ && this->menu_text_sensor_ != nullptr &&
+        this->menu_text_sensor_->state == "Hotpot") {
+      this->hotpot_restart_remaining_ =
+          (this->last_remaining_ >= 1.0f && this->last_remaining_ <= 240.0f)
+              ? static_cast<uint16_t>(this->last_remaining_)
+              : 120;
+      this->hotpot_restart_waiting_ = true;
+      this->hotpot_restart_sent_ms_ = now;
+      ESP_LOGI(TAG,
+               "Applying Hotpot settings (target=%u C, IH=%u/%us) via restart (%u min remaining)",
+               this->hotpot_temp_, this->hotpot_ih_duty_, this->hotpot_ih_period_,
+               this->hotpot_restart_remaining_);
+      this->queue_command("down set_func \"end02\"\r");
+      this->queue_command("down get_prop \"all\"\r");
+    }
+  }
+  if (this->hotpot_restart_waiting_ &&
+      static_cast<uint32_t>(now - this->hotpot_restart_sent_ms_) >= 5000) {
+    ESP_LOGW(TAG, "Timed out waiting for MCU to stop before applying new Hotpot settings");
+    this->hotpot_restart_waiting_ = false;
   }
 }
 
@@ -808,6 +878,14 @@ void ChunmiCooker::parse_json_result_(const std::string &json_str) {
     }
     if (cur_mode == "waiting" && cur_mode != this->last_mode_ && this->has_fault_event_) {
       this->has_fault_event_ = false;
+    }
+    if (cur_mode == "waiting" && this->hotpot_restart_waiting_) {
+      this->hotpot_restart_waiting_ = false;
+      ESP_LOGI(TAG, "MCU stopped; restarting Hotpot at target=%u C (IH=%u/%us, %u min remaining)",
+               this->hotpot_temp_, this->hotpot_ih_duty_, this->hotpot_ih_period_,
+               this->hotpot_restart_remaining_);
+      this->start_profile(
+          this->build_hotpot_profile_(this->hotpot_temp_, this->hotpot_restart_remaining_));
     }
   }
 
@@ -1123,8 +1201,10 @@ void ChunmiCooker::handle_props_(const std::string &props_str) {
       ESP_LOGI(TAG, "Cooker Button Pressed: %s", btn.c_str());
       std::string btn_name = btn;
       if (btn == "start") btn_name = "Start";
-      else if (btn == "cancel") btn_name = "Cancel";
-      else if (btn == "select") btn_name = "Select";
+      else if (btn == "cancel") {
+        btn_name = "Cancel";
+        this->clear_hotpot_pending_();
+      } else if (btn == "select") btn_name = "Select";
       else if (btn == "timer") btn_name = "Timer";
 
       if (this->last_button_text_sensor_ != nullptr) {

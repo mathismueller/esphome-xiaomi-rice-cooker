@@ -53,7 +53,7 @@ static const char EXPRESS_RICE[] CHUNMI_PROGMEM =
     "0106E1001E00000000018002005A0069030103730000075A02000078006B040103740000075A0200012C006E050103740000095A0401FFFF0070060104760000095A040101680A0F3C0A1E91FF820E01FF05FF78826EFF10FF786E02690F0DFF826EFF691000FF826EFF69100069FF5AFF00000000000021A8";
 
 static const char HOTPOT[] CHUNMI_PROGMEM =
-    "01070B02000400001E000040000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000280A00640600915573000000008278736E001000756E005F000075826E005F10FF75646E065F100069005A00000000000000D134";
+    "01070B02000400001E000040000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000280A00640400915573000000008278736E001000756E005F000075826E005F10FF75646E045F100069005A000000000000006625";
 
 static const char SOUS_VIDE[] CHUNMI_PROGMEM =
     "01080B02001800001E000040000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000280A003C0300915573000000008278736E001000756E003C050075826E003C10FF753C6E033C100069005A000000000000007F10";
@@ -112,6 +112,7 @@ class ChunmiCooker : public PollingComponent, public uart::UARTDevice {
   void start_temp_hold(uint8_t target_temp, uint16_t minutes);
   void start_hotpot();
   void set_hotpot_temp(uint8_t temp, bool apply_if_running = false);
+  void set_hotpot_power(const std::string &level, bool apply_if_running = false);
   void set_selected_as_favorite();
   void set_interaction(const std::string &settings, uint8_t led_sec, uint8_t lid_sec, uint8_t alarm_sec);
   void set_led_timeout(uint8_t sec);
@@ -129,6 +130,8 @@ class ChunmiCooker : public PollingComponent, public uart::UARTDevice {
   void handle_event_(const std::string &event_str);
   void handle_props_(const std::string &props_str);
   std::string build_hotpot_profile_(uint8_t target_temp, uint16_t minutes = 0) const;
+  void schedule_hotpot_apply_();
+  void clear_hotpot_pending_();
 
   std::string rx_buffer_;
   std::queue<std::string> command_queue_;
@@ -139,6 +142,13 @@ class ChunmiCooker : public PollingComponent, public uart::UARTDevice {
   std::string last_stage_;
   float last_remaining_{-1.0f};
   uint8_t hotpot_temp_{100};
+  uint8_t hotpot_ih_duty_{4};
+  uint8_t hotpot_ih_period_{16};
+  bool hotpot_apply_pending_{false};
+  uint32_t hotpot_apply_due_ms_{0};
+  bool hotpot_restart_waiting_{false};
+  uint32_t hotpot_restart_sent_ms_{0};
+  uint16_t hotpot_restart_remaining_{120};
 
   // Interaction & Settings tracking
   std::string current_settings_{"060f"};

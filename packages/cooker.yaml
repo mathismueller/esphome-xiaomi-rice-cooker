@@ -14,6 +14,9 @@ esphome:
           if (!std::isnan(v)) {
             id(my_cooker).set_hotpot_temp(static_cast<uint8_t>(v), false);
           }
+          if (id(hotpot_power).has_state()) {
+            id(my_cooker).set_hotpot_power(std::string(id(hotpot_power).current_option()), false);
+          }
 
 esp8266:
   board: esp8285
@@ -56,6 +59,20 @@ select:
   - platform: chunmi_cooker
     menu_select:
       name: "Menu Select"
+  - platform: template
+    name: "Hotpot Power"
+    id: hotpot_power
+    icon: mdi:fire
+    options:
+      - "Gentle"
+      - "Medium"
+      - "High"
+    initial_option: "Medium"
+    optimistic: true
+    restore_value: true
+    set_action:
+      - lambda: |-
+          id(my_cooker).set_hotpot_power(x, true);
   - platform: logger
     name: "Log Level"
     entity_category: diagnostic
@@ -67,7 +84,7 @@ number:
     icon: mdi:thermometer
     unit_of_measurement: "°C"
     device_class: temperature
-    min_value: 80
+    min_value: 60
     max_value: 115
     step: 1
     initial_value: 100
